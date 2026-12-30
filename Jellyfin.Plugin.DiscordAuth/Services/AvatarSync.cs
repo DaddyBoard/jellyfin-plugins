@@ -160,9 +160,9 @@ public sealed partial class DiscordAccounts
 
     private async Task<bool> SaveAvatarAsync(AccountLink link, byte[] bytes, CancellationToken token)
     {
-        // Alternate between two paths belonging to this ID. Keep the active
-        // file intact until Jellyfin accepts its replacement. Never delete a
-        // local upload or another user's picture.
+        // Older versions alternated between these two paths. Keep whichever
+        // is in use so an in-flight Jellyfin image request can still open it.
+        // Never replace a local upload or another user's picture.
         var directory = Path.Combine(paths.DataPath, "discord-auth", "avatars");
         var first = Path.Combine(directory, $"{link.UserId:N}.png");
         var second = Path.Combine(directory, $"{link.UserId:N}-2.png");
@@ -175,12 +175,13 @@ public sealed partial class DiscordAccounts
         }
 
         Directory.CreateDirectory(directory);
-        var next = current == first ? second : first;
-        string? cleanup = next;
+        var path = owned ? current! : first;
+        var staged = Path.Combine(directory, $"{link.UserId:N}-{Guid.NewGuid():N}.png");
+        var backup = staged + ".bak";
         try
         {
-            await File.WriteAllBytesAsync(next, bytes, token);
-            if (images.GetImageDimensions(next) is not { Width: > 0, Height: > 0 })
+            await File.WriteAllBytesAsync(staged, bytes, token);
+            if (images.GetImageDimensions(staged) is not { Width: > 0, Height: > 0 })
             {
                 return false;
             }
@@ -194,25 +195,49 @@ public sealed partial class DiscordAccounts
             }
 
             var previous = user.ProfileImage;
-            user.ProfileImage = new ImageInfo(next);
+            var replacement = new ImageInfo(path);
+            var replacing = File.Exists(path);
+            if (replacing)
+            {
+                File.Replace(staged, path, backup);
+            }
+            else
+            {
+                File.Move(staged, path);
+            }
+
+            // A fresh ImageInfo advances Jellyfin's image tag even when
+            // the path stays the same. Keep a rollback copy until it saves.
+            user.ProfileImage = replacement;
             try
             {
                 await users.UpdateUserAsync(user);
-                cleanup = owned ? current : null;
-                return true;
             }
             catch
             {
                 user.ProfileImage = previous;
+                if (replacing)
+                {
+                    File.Move(backup, path, overwrite: true);
+                }
+                else
+                {
+                    File.Delete(path);
+                }
+
                 throw;
             }
+
+            if (replacing)
+            {
+                File.Delete(backup);
+            }
+
+            return true;
         }
         finally
         {
-            if (cleanup is not null)
-            {
-                File.Delete(cleanup);
-            }
+            File.Delete(staged);
         }
     }
 }

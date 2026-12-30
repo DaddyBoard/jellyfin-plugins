@@ -49,7 +49,9 @@ public sealed partial class AccountTests
         await SignIn();
         var second = user.ProfileImage!;
         Assert.Equal("current", await File.ReadAllTextAsync(second.Path));
-        Assert.False(File.Exists(first.Path));
+        Assert.Equal(first.Path, second.Path);
+        Assert.NotSame(first, second);
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(second.Path)!));
         await SignIn();
         Assert.Same(second, user.ProfileImage);
         user.ProfileImage = upload;
@@ -60,6 +62,26 @@ public sealed partial class AccountTests
         Assert.Equal("Friend", user.Username);
         Assert.Equal("PocketID", user.AuthenticationProviderId);
         Assert.False(user.HasPermission(PermissionKind.IsAdministrator));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("-2")]
+    public async Task UpgradesKeepEitherPreviousPicturePathReadableAndRefreshTheImageTag(string suffix)
+    {
+        ServeAvatars();
+        var user = AddUser("Existing", "Local");
+        var directory = _folder.CreateSubdirectory(Path.Combine("discord-auth", "avatars"));
+        var path = Path.Combine(directory.FullName, $"{user.Id:N}{suffix}.png");
+        await File.WriteAllTextAsync(path, "old");
+        user.ProfileImage = new ImageInfo(path) { LastModified = DateTime.UnixEpoch };
+
+        await Link(user);
+
+        Assert.Equal(path, user.ProfileImage!.Path);
+        Assert.NotEqual(DateTime.UnixEpoch, user.ProfileImage.LastModified);
+        Assert.Equal("default", await File.ReadAllTextAsync(path));
+        Assert.Single(directory.GetFiles());
     }
 
     [Fact]

@@ -18,7 +18,7 @@ Available in **1.0.0.1** and later. Update the plugin and restart Jellyfin. Exis
 
 The plugin uses a static PNG, including the [Discord default avatar](https://docs.discord.com/developers/reference#image-formatting) if the member has no custom picture. If the download fails, the current picture stays in place and sign-in continues. Unlinking leaves the last synced picture in Jellyfin.
 
-From **1.0.0.6**, the plugin checks the current Discord avatar against the last picture it saved. It skips an unchanged download while the same Jellyfin picture is still present. Linking and sign-in wait up to 100 ms for a new picture before letting the download finish in the background. The previous picture may remain visible until the page refreshes.
+From **1.0.0.6**, the plugin checks the current Discord avatar against the last picture it saved. It skips an unchanged download while the same Jellyfin picture is still present. Linking and sign-in wait up to 100 ms for a new picture before letting the download finish in the background. Update to **1.0.0.7** or later to keep the picture available while Jellyfin loads the home page during a refresh. The previous picture may remain visible until the page reloads.
 
 Only one Discord ID can be paired with each Jellyfin account. **Linked accounts → Unlink** removes an additional sign-in and ends sessions issued through that link. Other login methods stay active. If you change the login provider or promote a regular account to administrator, version 1.0.0.2 also ends the existing Discord sessions when Jellyfin reports that change. Review the account, unlink it and confirm a new link to use Discord again.
 

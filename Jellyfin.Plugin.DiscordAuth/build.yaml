@@ -1,7 +1,7 @@
 ---
 name: "Discord Auth (DaddyBoard)"
 guid: "c0154983-fcf6-4010-b739-d5bea67b5732"
-version: "1.0.0.6"
+version: "1.0.0.7"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Discord sign-in with server membership checks and ID-based account links."
