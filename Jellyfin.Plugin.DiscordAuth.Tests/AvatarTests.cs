@@ -55,7 +55,7 @@ public sealed partial class AccountTests
         user.ProfileImage = upload;
         await SignIn();
         Assert.Equal("current", await File.ReadAllTextAsync(user.ProfileImage!.Path));
-        await _api.Received(3).AvatarAsync(oauth, Arg.Any<CancellationToken>());
+        await _api.Received(2).AvatarAsync(oauth, Arg.Any<CancellationToken>());
         Assert.Null(other.ProfileImage);
         Assert.Equal("Friend", user.Username);
         Assert.Equal("PocketID", user.AuthenticationProviderId);
@@ -103,7 +103,8 @@ public sealed partial class AccountTests
             return new byte[] { 1, 2, 3 };
         });
 
-        await Assert.ThrowsAsync<LoginDenied>(() => Login());
+        await Assert.ThrowsAsync<LoginDenied>(() => _accounts.SignInAsync(
+            _settings, new(DiscordId, "member", "changed"), "127.0.0.1", default));
         await _sessions.Received(1).Logout("fixture");
         Assert.Equal("Local", user.AuthenticationProviderId);
         Assert.Same(picture, user.ProfileImage);

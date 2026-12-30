@@ -92,8 +92,16 @@ public sealed class DiscordController(
                 Path = callback.AbsolutePath[..^"Callback".Length],
                 Secure = callback.Scheme == Uri.UriSchemeHttps
             });
+            var timings = new SignInTimings();
             var identity = await discord.IdentifyAsync(config, input.Code, token);
-            var result = await accounts.SignInAsync(config, identity, HttpContext.GetNormalizedRemoteIP().ToString(), token);
+            timings.Mark("oauth");
+            var result = await accounts.SignInAsync(config, identity, HttpContext.GetNormalizedRemoteIP().ToString(), token, timings);
+            var report = timings.ToString();
+            Response.Headers["Server-Timing"] = report;
+            if (timings.Elapsed >= 1000)
+            {
+                logger.LogInformation("Discord sign-in timings (ms) {Timings}", report);
+            }
             return Ok(new
             {
                 result.AccessToken,

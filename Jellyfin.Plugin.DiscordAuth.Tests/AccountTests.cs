@@ -24,7 +24,7 @@ using Device = Jellyfin.Database.Implementations.Entities.Security.Device;
 
 namespace Jellyfin.Plugin.DiscordAuth.Tests;
 
-public sealed partial class AccountTests : IDisposable
+public sealed partial class AccountTests : IAsyncLifetime, IDisposable
 {
     private const string DiscordId = "1234567890123456789";
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory();
@@ -37,6 +37,7 @@ public sealed partial class AccountTests : IDisposable
     private readonly Dictionary<Guid, User> _db = [];
     private readonly AccountLinks _links;
     private readonly DiscordAccounts _accounts;
+    private readonly AvatarWorker _worker;
     private readonly PluginConfiguration _settings = new()
     {
         ClientId = "100", ClientSecret = "fixture", ServerId = "200",
@@ -53,6 +54,7 @@ public sealed partial class AccountTests : IDisposable
         _accounts = new DiscordAccounts(() => _settings, _api, _links, _users, _sessions, _devices, _library,
             new TestCrypto(), Substitute.For<INetworkManager>(), _images,
             paths, NullLogger<DiscordAccounts>.Instance);
+        _worker = new AvatarWorker(_accounts);
         _users.GetUserByName(Arg.Any<string>()).Returns(c => _db.Values.SingleOrDefault(u =>
             u.Username.Equals(c.Arg<string>(), StringComparison.OrdinalIgnoreCase)));
         _users.GetUserById(Arg.Any<Guid>()).Returns(c => _db.GetValueOrDefault(c.Arg<Guid>()));
@@ -349,8 +351,13 @@ public sealed partial class AccountTests : IDisposable
         Assert.Empty(_db);
     }
 
+    public Task InitializeAsync() => _worker.StartAsync(default);
+
+    public Task DisposeAsync() => _worker.StopAsync(default);
+
     public void Dispose()
     {
+        _worker.Dispose();
         _accounts.Dispose();
         _folder.Delete(recursive: true);
     }

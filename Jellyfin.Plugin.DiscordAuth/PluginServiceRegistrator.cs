@@ -35,6 +35,7 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
             AllowAutoRedirect = false,
             AutomaticDecompression = DecompressionMethods.All
         });
+        serviceCollection.AddHostedService<AvatarWorker>();
         serviceCollection.AddHostedService<DiscordGateway>();
         serviceCollection.AddSingleton<IStartupFilter, LoginButton>();
     }

@@ -18,6 +18,8 @@ Available in **1.0.0.1** and later. Update the plugin and restart Jellyfin. Exis
 
 The plugin uses a static PNG, including the [Discord default avatar](https://docs.discord.com/developers/reference#image-formatting) if the member has no custom picture. If the download fails, the current picture stays in place and sign-in continues. Unlinking leaves the last synced picture in Jellyfin.
 
+From **1.0.0.6**, the plugin checks the current Discord avatar against the last picture it saved. It skips an unchanged download while the same Jellyfin picture is still present. Linking and sign-in wait up to 100 ms for a new picture before letting the download finish in the background. The previous picture may remain visible until the page refreshes.
+
 Only one Discord ID can be paired with each Jellyfin account. **Linked accounts → Unlink** removes an additional sign-in and ends sessions issued through that link. Other login methods stay active. If you change the login provider or promote a regular account to administrator, version 1.0.0.2 also ends the existing Discord sessions when Jellyfin reports that change. Review the account, unlink it and confirm a new link to use Discord again.
 
 **New members** get a Discord-managed account automatically when they are eligible, their username is free and **Pause new account creation** is off. A matching name alone cannot grant access. For an existing account, add the mapping before the first Discord sign-in to avoid creating a separate account. You can add links while registration is paused.
@@ -35,6 +37,17 @@ Use **Remove link** only if you want to release the ID. The next eligible sign-i
 ### Empty Jellyfin account dropdown
 
 On servers with media libraries, versions 1.0.0.1 and 1.0.0.2 could stop loading the dashboard before showing any accounts. Update to **1.0.0.3** or later, restart Jellyfin and hard-refresh the web client. Verify any saved library roles before saving settings. If a single account is missing, check **Linked accounts** and confirm the user is enabled in **Dashboard → Users**.
+
+### Diagnose a slow sign-in
+
+The Discord redirect page covers the whole sign-in. Each login still checks membership and roles with Discord. Look for `Discord sign-in timings (ms)` in the Jellyfin log for successful requests taking at least one second. The same numbers appear on every successful `POST /DiscordAuth/Exchange` in the `Server-Timing` response header.
+
+- `oauth` covers the code exchange and Discord profile lookup. `membership` measures the live server member request.
+- `roles` includes library access checks. `identity-wait` and `account-wait` measure time waiting on other operations.
+- `jellyfin` covers account and session work. `avatar-wait` includes the image check, the short wait for a download and the final account check.
+- `total` measures the server-side sign-in. Browser navigation and loading Jellyfin Web take additional time.
+
+Share only the timing line when troubleshooting. The rest of the network request can contain credentials.
 
 ## Moving from Discord Authentication
 
