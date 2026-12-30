@@ -141,12 +141,20 @@
   },
   {
     "guid": "c0154983-fcf6-4010-b739-d5bea67b5732",
-    "name": "Discord Auth (DaddyBoard)",
+    "name": "Discord Auth",
     "description": "Signs members into Jellyfin using their Discord username and permanent Discord user ID. Administrators can add Discord sign-in to existing accounts while preserving their login methods and permissions. Supports library roles, avatars and server leave events. Remove other DiscordAuth plugins before installing.\n",
     "overview": "Discord sign-in with server membership checks and ID-based account links.",
     "owner": "DaddyBoard",
     "category": "Authentication",
     "versions": [
+      {
+        "checksum": "8871a63c1b246ca28abfc6f3b8bd03e2",
+        "changelog": "Use one Jellyfin Web session per Discord login\n\nThe dashboard and catalogue now show Discord Auth with a new SSO thumbnail. Keep the original loader identity so Jellyfin can upgrade in place. Track Discord-issued logins separately from other sign-in methods for unlink and membership changes.\n\nUpdate and restart Jellyfin. For browsers already signed in with Discord, sign out and back in once to clear the duplicate session cards. No relinking is required.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/DaddyBoard/jellyfin-plugins/releases/download/DiscordAuth-v1.0.0.8/DiscordAuth_1.0.0.8.zip",
+        "timestamp": "2026-12-30T22:50:37Z",
+        "version": "1.0.0.8"
+      },
       {
         "checksum": "6be605307abc002298aa8c0d5007d443",
         "changelog": "Keep profile pictures available while Discord sign-in finishes\n\nKeep the faster sign-in and live membership checks from 1.0.0.6. Replace each picture atomically at its existing location so Jellyfin Web can load it during a background refresh. Update the plugin and restart Jellyfin. No relinking is needed.",
@@ -211,6 +219,7 @@
         "timestamp": "2026-12-30T20:30:25Z",
         "version": "1.0.0.0"
       }
-    ]
+    ],
+    "imageUrl": "https://raw.githubusercontent.com/DaddyBoard/jellyfin-plugins/main/Jellyfin.Plugin.DiscordAuth/discord-sso.png"
   }
 ]
