@@ -1,3 +1,5 @@
 <Solution>
+  <Project Path="Jellyfin.Plugin.DiscordAuth.Tests/Jellyfin.Plugin.DiscordAuth.Tests.csproj" />
+  <Project Path="Jellyfin.Plugin.DiscordAuth/Jellyfin.Plugin.DiscordAuth.csproj" />
   <Project Path="Jellyfin.Plugin.MoreTabs/Jellyfin.Plugin.MoreTabs.csproj" />
 </Solution>

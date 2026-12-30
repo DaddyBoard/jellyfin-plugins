@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head><title>Discord Auth</title></head>
+<body>
+<div data-role="page" class="page type-interior pluginConfigurationPage" id="discordAuthSettings"
+     data-require="emby-input,emby-button,emby-select,emby-checkbox">
+    <div data-role="content">
+        <div class="content-primary">
+            <h1>Discord Auth</h1>
+            <p role="status" id="daStatus"></p>
+            <button is="emby-button" type="button" id="daImport" class="raised hide">Load previous settings</button>
+            <form id="daSettings" autocomplete="off">
+                <div class="inputContainer">
+                    <label class="inputLabel" for="daUrl">Public Jellyfin URL</label>
+                    <input is="emby-input" type="url" id="daUrl" name="ServerUrl" required placeholder="https://media.example.org">
+                    <p class="fieldDescription">In Discord, register this URL followed by <code>/DiscordAuth/Callback</code> as an OAuth2 redirect.</p>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="daClient">Discord application ID</label>
+                    <input is="emby-input" id="daClient" name="ClientId" required inputmode="numeric" pattern="[1-9][0-9]*">
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="daSecret">Client secret</label>
+                    <input is="emby-input" type="password" id="daSecret" name="ClientSecret" required autocomplete="new-password">
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="daGuild">Discord server ID</label>
+                    <input is="emby-input" id="daGuild" name="ServerId" required inputmode="numeric" pattern="[1-9][0-9]*">
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="daToken">Bot token</label>
+                    <input is="emby-input" type="password" id="daToken" name="BotToken" required autocomplete="new-password">
+                    <p class="fieldDescription">Add the bot to the server and enable Server Members Intent. Save once to load roles.</p>
+                </div>
+                <h2>Member access</h2>
+                <p>Members must pass server screening and have a role beyond @everyone.</p>
+                <label class="checkboxContainer">
+                    <input is="emby-checkbox" type="checkbox" name="PauseNewAccounts">
+                    <span>Pause new account creation while reviewing previous accounts</span>
+                </label>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="daAdmin">Administrator role</label>
+                    <select is="emby-select" name="AdminRoleId" id="daAdmin"></select>
+                    <p class="fieldDescription">Members with this role receive full Jellyfin administrator access. Leave empty for a friends and family server.</p>
+                </div>
+                <label class="checkboxContainer">
+                    <input is="emby-checkbox" type="checkbox" name="AllLibraries">
+                    <span>Allow eligible members to access all libraries</span>
+                </label>
+                <p>Otherwise assign a Discord role to each library. With no assignments, roles match library names exactly. Automatic assignment grants a role to every new member and requires Manage Roles.</p>
+                <div id="daLibraries"></div>
+                <button is="emby-button" class="raised button-submit block" type="submit">Save settings</button>
+            </form>
+            <h2>Linked accounts</h2>
+            <div id="daLinks"></div>
+            <form id="daMigration" class="hide">
+                <h2>Keep an existing Discord user's history</h2>
+                <p>Confirm the Discord user ID with the account owner independently. Old links and names cannot prove ownership. The account will be signed out on all devices. It will take the Discord username at the next login.</p>
+                <label class="inputLabel" for="daPrevious">Previous Discord account</label>
+                <select is="emby-select" id="daPrevious" name="UserId" required></select>
+                <label class="inputLabel" for="daMember">Verified Discord user ID</label>
+                <input is="emby-input" id="daMember" name="DiscordId" required inputmode="numeric" pattern="[1-9][0-9]*">
+                <button is="emby-button" class="raised block" type="submit">Link verified IDs</button>
+            </form>
+        </div>
+    </div>
+    <script>
+    (() => {
+        const pluginId = 'c0154983-fcf6-4010-b739-d5bea67b5732';
+        const root = document.currentScript?.closest('#discordAuthSettings') || document.querySelector('#discordAuthSettings');
+        const find = id => root.querySelector('#' + id);
+        const form = find('daSettings');
+        const migration = find('daMigration');
+        const status = find('daStatus');
+        const get = path => ApiClient.getJSON(ApiClient.getUrl('DiscordAuth/' + path));
+        const fields = ['ServerUrl', 'ClientId', 'ClientSecret', 'ServerId', 'BotToken'];
+        let mappings = [];
+        let info;
+        function roles(select, selected, blank) {
+            select.replaceChildren(new Option(blank, ''));
+            for (const r of info.Roles) select.add(new Option(r.Name, r.Id));
+            if (selected && !info.Roles.some(r => r.Id === selected)) {
+                select.add(new Option('Saved role ' + selected, selected));
+            }
+            select.value = selected || '';
+        }
+        function show(config) {
+            for (const key of fields) form.elements[key].value = config[key] || '';
+            form.elements.AllLibraries.checked = !!config.AllLibraries;
+            form.elements.PauseNewAccounts.checked = !!config.PauseNewAccounts;
+            roles(find('daAdmin'), config.AdminRoleId, 'No administrator role');
+            find('daLibraries').replaceChildren();
+            mappings = info.Libraries.map(library => {
+                const old = config.LibraryRoleMappings.find(m => m.LibraryId === library.ItemId);
+                const row = document.createElement('div');
+                row.className = 'inputContainer';
+                const label = document.createElement('label');
+                label.textContent = library.Name;
+                const select = document.createElement('select', { is: 'emby-select' });
+                select.className = 'emby-select';
+                roles(select, old?.RoleId, 'No role assigned');
+                label.append(select);
+                const auto = document.createElement('input');
+                auto.type = 'checkbox';
+                auto.checked = !!old?.UseDefaultAssign;
+                const check = document.createElement('label');
+                check.append(auto, ' Automatically assign on join');
+                row.append(label, check);
+                find('daLibraries').append(row);
+                return () => ({ LibraryId: library.ItemId, RoleId: select.value, UseDefaultAssign: auto.checked });
+            });
+        }
+        async function run(task) {
+            Dashboard.showLoadingMsg();
+            try { await task(); }
+            catch (error) {
+                status.textContent = 'Could not complete that action. Check settings, membership and verified account IDs.';
+                status.scrollIntoView();
+            } finally { Dashboard.hideLoadingMsg(); }
+        }
+        async function load() {
+            info = await get('ConfigurationData');
+            show(await ApiClient.getPluginConfiguration(pluginId));
+            status.textContent = info.Connected ? 'Discord server connected.' : 'Save valid server and bot settings to load Discord roles.';
+            find('daImport').classList.toggle('hide', !info.CanImport);
+            const links = find('daLinks');
+            links.textContent = info.Links.length ? '' : 'No accounts linked yet.';
+            for (const account of info.Links) {
+                const line = document.createElement('p');
+                line.textContent = (account.Username || 'Missing Jellyfin user') + ' · ' + account.DiscordId + (account.Suspended ? ' · suspended' : '');
+                links.append(line);
+            }
+            migration.classList.toggle('hide', !info.LegacyUsers.length);
+            migration.reset();
+            find('daPrevious').replaceChildren(new Option('Choose an account', ''));
+            for (const u of info.LegacyUsers) find('daPrevious').add(new Option(u.Username + ' · ' + u.Id, u.Id));
+        }
+        root.addEventListener('pageshow', () => run(load));
+        find('daImport').addEventListener('click', () => run(async () => {
+            show(await get('PreviousSettings'));
+            status.textContent = 'Loaded connection and role settings only. Review them and save.';
+        }));
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            run(async () => {
+                const config = await ApiClient.getPluginConfiguration(pluginId);
+                for (const key of fields) config[key] = form.elements[key].value.trim();
+                config.AdminRoleId = form.elements.AdminRoleId.value;
+                config.AllLibraries = form.elements.AllLibraries.checked;
+                config.PauseNewAccounts = form.elements.PauseNewAccounts.checked;
+                config.LibraryRoleMappings = mappings.map(read => read()).filter(m => m.RoleId);
+                if (config.LibraryRoleMappings.some(m => m.UseDefaultAssign && m.RoleId === config.AdminRoleId)) {
+                    status.textContent = 'An administrator role cannot be assigned automatically.';
+                    status.scrollIntoView();
+                    return;
+                }
+                await ApiClient.updatePluginConfiguration(pluginId, config);
+                await load();
+                Dashboard.alert('Settings saved. ' + status.textContent);
+            });
+        });
+        migration.addEventListener('submit', event => {
+            event.preventDefault();
+            const UserId = migration.elements.UserId.value;
+            const DiscordId = migration.elements.DiscordId.value;
+            if (!window.confirm('Link Discord ID ' + DiscordId + ' to ' + find('daPrevious').selectedOptions[0].text + ' and sign out its sessions?')) return;
+            run(async () => {
+                await ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('DiscordAuth/Migrate'),
+                    contentType: 'application/json', data: JSON.stringify({ UserId, DiscordId }) });
+                await load();
+                Dashboard.alert('Verified account linked.');
+            });
+        });
+    })();
+    </script>
+</div>
+</body>
+</html>

@@ -4,6 +4,14 @@ Collection of Jellyfin 12 plugins.
 
 ## Plugins
 
+### Discord Auth (DaddyBoard)
+
+Sign in with a Discord username and a verified server membership. Permanent Discord IDs link to individual Jellyfin user IDs. Supports role-based library access, avatars and an administrator-reviewed migration from Discord Authentication.
+
+Requires Jellyfin 12.4 and a Discord application with a bot. Remove the previous DiscordAuth plugin before installing.
+
+[Setup and migration guide](Jellyfin.Plugin.DiscordAuth/README.md)
+
 ### MoreTabs
 
 Adds extra navbar items next to Favourites / Movies / Shows. Each item opens an in-app iframe.
@@ -52,6 +60,7 @@ Manually trigger a release via workflow dispatch:
 
 ```bash
 # Release specific plugin (use slug, not display name)
+gh workflow run release.yaml -f plugin="DiscordAuth"
 gh workflow run release.yaml -f plugin="MoreTabs"
 gh workflow run release.yaml -f plugin="SonarrPlaceholder"
 
@@ -84,6 +93,7 @@ gh workflow run release.yaml -f plugin="MoreTabs" -f version="2.0.0.0"
 ## Manual build
 
 ```bash
+dotnet publish Jellyfin.Plugin.DiscordAuth/Jellyfin.Plugin.DiscordAuth.csproj -c Release
 dotnet publish Jellyfin.Plugin.MoreTabs/Jellyfin.Plugin.MoreTabs.csproj -c Release
 dotnet publish Jellyfin.Plugin.SonarrPlaceholder/Jellyfin.Plugin.SonarrPlaceholder.csproj -c Release
 ```

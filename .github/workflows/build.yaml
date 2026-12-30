@@ -24,3 +24,6 @@ jobs:
 
       - name: Publish plugin
         run: dotnet publish Jellyfin.Plugin.MoreTabs/Jellyfin.Plugin.MoreTabs.csproj -c Release -o publish
+
+      - name: Test Discord sign-in
+        run: dotnet test Jellyfin.Plugin.DiscordAuth.Tests -c Release
