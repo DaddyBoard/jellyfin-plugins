@@ -148,6 +148,14 @@
     "category": "Authentication",
     "versions": [
       {
+        "checksum": "a5a7842d7676848b17e5ccf9034040f2",
+        "changelog": "Allow admins to link Discord IDs to existing Jellyfin accounts\n\nUse Link an existing account in Discord Auth settings. Verify the Discord member and confirm administrator access when applicable. Existing accounts keep their original sign-in methods and permissions. Unlinking signs out sessions created through the link.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/DaddyBoard/jellyfin-plugins/releases/download/DiscordAuth-v1.0.0.1/DiscordAuth_1.0.0.1.zip",
+        "timestamp": "2026-12-30T20:48:45Z",
+        "version": "1.0.0.1"
+      },
+      {
         "checksum": "f3ecf776d106c60356777e811ed62579",
         "changelog": "Add Discord Auth with permanent account links and Discord usernames\n\nJellyfin 12.4. Remove the previous Discord Auth plugin before installing. Import connection settings, review existing Discord users by ID, and enable sign-in for eligible server members.",
         "targetAbi": "12.4.0.0",
