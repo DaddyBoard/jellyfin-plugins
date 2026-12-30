@@ -148,6 +148,14 @@
     "category": "Authentication",
     "versions": [
       {
+        "checksum": "625c430717f7c7c966701f304f73d149",
+        "changelog": "End unapproved Discord sessions when Jellyfin account access changes\n\nUse Link an existing account in the Discord Auth dashboard to add Discord sign-in to any active unlinked user, including an administrator. Existing links carry over. Promoting a linked regular user or switching their provider now ends sessions created through that link. Review and relink the account to approve the change.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/DaddyBoard/jellyfin-plugins/releases/download/DiscordAuth-v1.0.0.2/DiscordAuth_1.0.0.2.zip",
+        "timestamp": "2026-12-30T20:56:03Z",
+        "version": "1.0.0.2"
+      },
+      {
         "checksum": "a5a7842d7676848b17e5ccf9034040f2",
         "changelog": "Allow admins to link Discord IDs to existing Jellyfin accounts\n\nUse Link an existing account in Discord Auth settings. Verify the Discord member and confirm administrator access when applicable. Existing accounts keep their original sign-in methods and permissions. Unlinking signs out sessions created through the link.",
         "targetAbi": "12.4.0.0",
