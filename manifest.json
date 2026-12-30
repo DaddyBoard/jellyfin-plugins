@@ -148,6 +148,14 @@
     "category": "Authentication",
     "versions": [
       {
+        "checksum": "6be605307abc002298aa8c0d5007d443",
+        "changelog": "Keep profile pictures available while Discord sign-in finishes\n\nKeep the faster sign-in and live membership checks from 1.0.0.6. Replace each picture atomically at its existing location so Jellyfin Web can load it during a background refresh. Update the plugin and restart Jellyfin. No relinking is needed.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/DaddyBoard/jellyfin-plugins/releases/download/DiscordAuth-v1.0.0.7/DiscordAuth_1.0.0.7.zip",
+        "timestamp": "2026-12-30T22:26:39Z",
+        "version": "1.0.0.7"
+      },
+      {
         "checksum": "1a66d24ba8c46693c1b8878670cb4a5e",
         "changelog": "Speed up Discord sign-in and keep membership checks live\n\nDifferent members can sign in concurrently. Jellyfin skips unchanged picture downloads and lets slow pictures finish in the background. Every sign-in still checks Discord membership and roles.\n\nUpdate the plugin and restart Jellyfin. No settings changes are needed. For sign-ins taking at least a second, look for Discord sign-in timings in the server log.",
         "targetAbi": "12.4.0.0",
