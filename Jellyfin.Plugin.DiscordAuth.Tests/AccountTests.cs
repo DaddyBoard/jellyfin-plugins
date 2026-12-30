@@ -9,8 +9,8 @@ using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Net;
 using MediaBrowser.Controller.Authentication;
 using MediaBrowser.Controller.Devices;
+using MediaBrowser.Controller.Drawing;
 using MediaBrowser.Controller.Library;
-using MediaBrowser.Controller.Providers;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Cryptography;
 using MediaBrowser.Model.Dto;
@@ -32,6 +32,7 @@ public sealed partial class AccountTests : IDisposable
     private readonly ISessionManager _sessions = Substitute.For<ISessionManager>();
     private readonly IDeviceManager _devices = Substitute.For<IDeviceManager>();
     private readonly ILibraryManager _library = Substitute.For<ILibraryManager>();
+    private readonly IImageProcessor _images = Substitute.For<IImageProcessor>();
     private readonly IDiscordApi _api = Substitute.For<IDiscordApi>();
     private readonly Dictionary<Guid, User> _db = [];
     private readonly AccountLinks _links;
@@ -50,7 +51,7 @@ public sealed partial class AccountTests : IDisposable
         _links = new AccountLinks(paths);
         _devices.GetDevices(Arg.Any<DeviceQuery>()).Returns(new QueryResult<Device>());
         _accounts = new DiscordAccounts(() => _settings, _api, _links, _users, _sessions, _devices, _library,
-            new TestCrypto(), Substitute.For<INetworkManager>(), Substitute.For<IProviderManager>(),
+            new TestCrypto(), Substitute.For<INetworkManager>(), _images,
             paths, NullLogger<DiscordAccounts>.Instance);
         _users.GetUserByName(Arg.Any<string>()).Returns(c => _db.Values.SingleOrDefault(u =>
             u.Username.Equals(c.Arg<string>(), StringComparison.OrdinalIgnoreCase)));
@@ -328,6 +329,7 @@ public sealed partial class AccountTests : IDisposable
             .Returns(new AuthenticationResult { AccessToken = "wrong-user", ServerId = "test", User = new UserDto { Id = owner.Id } });
         await Assert.ThrowsAsync<LoginDenied>(() => Login());
         await _sessions.Received(1).Logout("wrong-user");
+        await _api.DidNotReceive().AvatarAsync(Arg.Any<DiscordProfile>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]

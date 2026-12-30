@@ -44,7 +44,7 @@ public sealed partial class AccountTests
         Assert.Equal("Friend", local.Username);
         Assert.True(other.HasPermission(PermissionKind.IsAdministrator));
         _users.DidNotReceive().GetUserByName(Arg.Any<string>());
-        await _api.DidNotReceive().AvatarAsync(Arg.Any<DiscordProfile>(), Arg.Any<CancellationToken>());
+        await _api.Received(1).AvatarAsync(new(DiscordId, "member", "avatar"), Arg.Any<CancellationToken>());
         await _users.DidNotReceive().UpdateUserAsync(Arg.Any<User>());
     }
 

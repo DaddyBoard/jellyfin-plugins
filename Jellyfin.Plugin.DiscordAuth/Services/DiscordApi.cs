@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -6,7 +7,8 @@ using Jellyfin.Plugin.DiscordAuth.Configuration;
 
 namespace Jellyfin.Plugin.DiscordAuth.Services;
 
-public sealed record DiscordProfile(string Id, string Username, string? Avatar = null, bool Bot = false)
+public sealed record DiscordProfile(string Id, string Username, string? Avatar = null, bool Bot = false,
+    string? Discriminator = null)
 {
     public void Validate()
     {
@@ -130,20 +132,43 @@ internal sealed class DiscordApi(IHttpClientFactory factory) : IDiscordApi
 
     public async Task<byte[]> AvatarAsync(DiscordProfile profile, CancellationToken token)
     {
-        if (profile.Avatar is not { Length: > 0 and <= 64 } hash || hash.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_'))
+        if (!PluginConfiguration.ValidId(profile.Id))
+        {
+            return [];
+        }
+
+        string path;
+        if (profile.Avatar is null)
+        {
+            // Discord assigns a default picture when the user removes their avatar.
+            // https://docs.discord.com/developers/reference#image-formatting
+            var index = uint.TryParse(profile.Discriminator, NumberStyles.None, CultureInfo.InvariantCulture, out var tag) && tag > 0
+                ? tag % 5
+                : (ulong.Parse(profile.Id, CultureInfo.InvariantCulture) >> 22) % 6;
+            path = $"embed/avatars/{index}.png";
+        }
+        else if (profile.Avatar is { Length: > 0 and <= 64 } hash && hash.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
+        {
+            path = $"avatars/{profile.Id}/{hash}.png?size=256";
+        }
+        else
         {
             return [];
         }
 
         // The CDN must never receive an OAuth or bot authorization header.
         using var client = Create();
-        using var image = await client.GetAsync($"https://cdn.discordapp.com/avatars/{profile.Id}/{hash}.png?size=256", token);
+        client.Timeout = TimeSpan.FromSeconds(3);
+        using var image = await client.GetAsync($"https://cdn.discordapp.com/{path}", token);
         image.EnsureSuccessStatusCode();
-        if (image.Content.Headers.ContentType?.MediaType != "image/png")
+        if (image.StatusCode != HttpStatusCode.OK || image.Content.Headers.ContentType?.MediaType != "image/png")
         {
             return [];
         }
 
-        return await image.Content.ReadAsByteArrayAsync(token);
+        var bytes = await image.Content.ReadAsByteArrayAsync(token);
+        ReadOnlySpan<byte> signature = [137, 80, 78, 71, 13, 10, 26, 10];
+        ReadOnlySpan<byte> end = [73, 69, 78, 68, 174, 66, 96, 130];
+        return bytes.AsSpan().StartsWith(signature) && bytes.AsSpan().EndsWith(end) ? bytes : [];
     }
 }

@@ -12,7 +12,11 @@ Available in **1.0.0.1** and later. Update the plugin and restart Jellyfin. Exis
 2. Open **Dashboard → Plugins → Discord Auth (DaddyBoard) → Link an existing account**. Choose the active Jellyfin account from the dropdown. Disabled and already linked accounts are omitted.
 3. In Discord, enable **Developer Mode** and use **Copy User ID** on the member's profile. Check the numeric ID independently with the owner. Paste it into **Discord user ID** and choose **Verify Discord ID**.
 4. Check the returned Discord username, ID and Jellyfin account. For an administrator, tick the confirmation only if this Discord account should have **full Jellyfin administrator access**. Select **Link account**.
-5. Test **Sign in with Discord** in a private window. The existing account keeps its username, password, authentication provider, avatar, permissions and history. No Discord administrator role is required. Membership checks still apply.
+5. Test **Sign in with Discord** in a private window. The existing account keeps its username, password, authentication provider, permissions and history. No Discord administrator role is required. Membership checks still apply.
+
+**Profile pictures** sync automatically from **1.0.0.5**. Confirming a link or relink copies the member's global Discord picture to Jellyfin. Every successful Discord sign-in refreshes it, including for accounts linked before the update. A picture uploaded in Jellyfin will be replaced on the next Discord sign-in. Other sign-in methods leave the picture alone.
+
+The plugin uses a static PNG, including the [Discord default avatar](https://docs.discord.com/developers/reference#image-formatting) if the member has no custom picture. If the download fails, the current picture stays in place and sign-in continues. Unlinking leaves the last synced picture in Jellyfin.
 
 Only one Discord ID can be paired with each Jellyfin account. **Linked accounts → Unlink** removes an additional sign-in and ends sessions issued through that link. Other login methods stay active. If you change the login provider or promote a regular account to administrator, version 1.0.0.2 also ends the existing Discord sessions when Jellyfin reports that change. Review the account, unlink it and confirm a new link to use Discord again.
 

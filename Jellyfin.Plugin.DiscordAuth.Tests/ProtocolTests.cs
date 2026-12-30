@@ -97,6 +97,43 @@ public sealed class ProtocolTests
     }
 
     [Theory]
+    [InlineData("a_test", "0", "/avatars/1234567890123456789/a_test.png?size=256")]
+    [InlineData(null, "0", "/embed/avatars/1.png")]
+    [InlineData(null, "1234", "/embed/avatars/4.png")]
+    public async Task AvatarUsesTheGlobalPictureOrDiscordDefaultWithoutCredentials(
+        string? avatar, string discriminator, string expectedPath)
+    {
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAQ0lEQVRYw+3ORwHAIAAAMYYh/EtCRV1wfSQKMve5409WHRASEhKqA0JCQkJ1QEhISKgOCAkJCdUBISEhoTogJCT02gd3jAF9ms4QzQAAAABJRU5ErkJggg==");
+        using var handler = new Handler(request =>
+        {
+            Assert.Equal("https://cdn.discordapp.com" + expectedPath, request.RequestUri!.AbsoluteUri);
+            Assert.Null(request.Headers.Authorization);
+            var body = new ByteArrayContent(png);
+            body.Headers.ContentType = new("image/png");
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = body };
+        });
+        var profile = new DiscordProfile("1234567890123456789", "member", avatar, Discriminator: discriminator);
+        Assert.Equal(png, await Client(handler).AvatarAsync(profile, default));
+    }
+
+    [Fact]
+    public async Task InvalidAvatarPathsAndTruncatedImagesAreIgnored()
+    {
+        using var handler = new Handler(_ =>
+        {
+            var body = new ByteArrayContent([137, 80, 78, 71, 13, 10, 26, 10]);
+            body.Headers.ContentType = new("image/png");
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = body };
+        });
+        var api = Client(handler);
+        Assert.Empty(await api.AvatarAsync(new("../123", "member", "test"), default));
+        Assert.Empty(await api.AvatarAsync(new("123", "member", "../test"), default));
+        Assert.Equal(0, handler.Calls);
+        Assert.Empty(await api.AvatarAsync(new("123", "member", "test"), default));
+        Assert.Equal(1, handler.Calls);
+    }
+
+    [Theory]
     [InlineData("10004")]
     [InlineData("10007")]
     public async Task OnlyUnknownMemberMeansTheMemberLeft(string code)

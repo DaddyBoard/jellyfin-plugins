@@ -8,8 +8,8 @@ using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Net;
 using MediaBrowser.Controller.Authentication;
 using MediaBrowser.Controller.Devices;
+using MediaBrowser.Controller.Drawing;
 using MediaBrowser.Controller.Library;
-using MediaBrowser.Controller.Providers;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Cryptography;
 using Microsoft.Extensions.Logging;
@@ -26,7 +26,7 @@ public sealed class DiscordAccounts(
     ILibraryManager libraries,
     ICryptoProvider crypto,
     INetworkManager network,
-    IProviderManager images,
+    IImageProcessor images,
     IApplicationPaths paths,
     ILogger<DiscordAccounts> logger) : IDisposable
 {
@@ -50,8 +50,8 @@ public sealed class DiscordAccounts(
             var member = await EligibleMemberAsync(config, profile.Id, token);
             if (link?.Manual is not null)
             {
-                // The admin selected this exact ID pair. Neither a handle change
-                // nor a role change can select or modify a Jellyfin account.
+                // Only the picture follows Discord. The admin selected this
+                // exact ID pair and Jellyfin controls its name and permissions.
                 var target = ManualUser(link);
                 if (member is null || target is null)
                 {
@@ -60,7 +60,7 @@ public sealed class DiscordAccounts(
                 }
 
                 CheckSignIn(target, remote);
-                return await AuthenticateAsync(config, link, remote);
+                return await AuthenticateAsync(config, link, profile, remote, token);
             }
 
             if (member is null)
@@ -99,10 +99,9 @@ public sealed class DiscordAccounts(
                 await users.RenameUser(user.Id, user.Username, profile.Username);
             }
 
-            var avatar = await FetchAvatarAsync(profile, link.UserId, token);
             EnsureCurrent(config);
-            await ApplyAsync(links, link, access, avatar);
-            return await AuthenticateAsync(config, link, remote);
+            await ApplyAsync(links, link, access);
+            return await AuthenticateAsync(config, link, profile, remote, token);
         }
         finally
         {
@@ -119,7 +118,8 @@ public sealed class DiscordAccounts(
         }
     }
 
-    private async Task<AuthenticationResult> AuthenticateAsync(PluginConfiguration config, AccountLink link, string remote)
+    private async Task<AuthenticationResult> AuthenticateAsync(
+        PluginConfiguration config, AccountLink link, DiscordProfile profile, string remote, CancellationToken token)
     {
         EnsureCurrent(config);
         // Jellyfin 12 can fall back to a name lookup if the ID disappears.
@@ -134,19 +134,23 @@ public sealed class DiscordAccounts(
             App = "Discord Auth",
             AppVersion = typeof(Plugin).Assembly.GetName().Version!.ToString()
         });
-        if (result.User?.Id != link.UserId || string.IsNullOrEmpty(result.AccessToken) ||
-            string.IsNullOrEmpty(result.ServerId) || !ReferenceEquals(config, settings()) ||
-            (link.Manual is not null && ManualUser(link) is null))
+        if (result.User?.Id == link.UserId && !string.IsNullOrEmpty(result.AccessToken) &&
+            !string.IsNullOrEmpty(result.ServerId) && ReferenceEquals(config, settings()))
         {
-            if (!string.IsNullOrEmpty(result.AccessToken))
+            await SyncAvatarAsync(link, profile, token);
+            // An administrator may have changed the account during the download.
+            if (ReferenceEquals(config, settings()) && (link.Manual is null || ManualUser(link) is not null))
             {
-                await sessions.Logout(result.AccessToken);
+                return result;
             }
-
-            throw new LoginDenied("Jellyfin could not confirm the linked account.");
         }
 
-        return result;
+        if (!string.IsNullOrEmpty(result.AccessToken))
+        {
+            await sessions.Logout(result.AccessToken);
+        }
+
+        throw new LoginDenied("Jellyfin could not confirm the linked account.");
     }
 
     internal async Task RefreshAsync(PluginConfiguration config, string discordId, CancellationToken token)
@@ -199,7 +203,7 @@ public sealed class DiscordAccounts(
     internal async Task<LinkPreview> PreviewLinkAsync(Guid userId, string discordId, CancellationToken token) =>
         (await ReviewAsync(store.Read(), userId, discordId, token)).Preview;
 
-    private async Task<(LinkPreview Preview, string ProviderId)> ReviewAsync(
+    private async Task<(LinkPreview Preview, string ProviderId, DiscordProfile Profile)> ReviewAsync(
         AccountLink[] links, Guid userId, string discordId, CancellationToken token)
     {
         var missingUserId = CheckAvailable(links, userId, discordId, allowMissing: true);
@@ -213,7 +217,7 @@ public sealed class DiscordAccounts(
         }
 
         return (new(user.Id, user.Username, user.HasPermission(PermissionKind.IsAdministrator),
-            member.User.Id, member.User.Username, missingUserId), user.AuthenticationProviderId);
+            member.User.Id, member.User.Username, missingUserId), user.AuthenticationProviderId, member.User);
     }
 
     internal async Task LinkAsync(LinkPreview confirmed, CancellationToken token)
@@ -224,7 +228,7 @@ public sealed class DiscordAccounts(
             // Recheck both sides when saving. A stale page cannot link a newly
             // promoted admin or a different pair than the one just reviewed.
             var links = store.Read();
-            var (current, provider) = await ReviewAsync(links, confirmed.UserId, confirmed.DiscordId, token);
+            var (current, provider, profile) = await ReviewAsync(links, confirmed.UserId, confirmed.DiscordId, token);
             if (current != confirmed ||
                 (current.MissingUserId is Guid previous && users.GetUserById(previous) is not null))
             {
@@ -234,8 +238,9 @@ public sealed class DiscordAccounts(
             // Replace a reviewed missing link in one write. Sign-in must never
             // see the Discord ID as free and provision another account.
             var manual = new ManualSignIn(provider, current.IsAdministrator);
-            store.Save([.. links.Where(l => l.UserId != current.MissingUserId),
-                new AccountLink(current.DiscordId, current.UserId, Manual: manual)]);
+            var link = new AccountLink(current.DiscordId, current.UserId, Manual: manual);
+            store.Save([.. links.Where(l => l.UserId != current.MissingUserId), link]);
+            await SyncAvatarAsync(link, profile, token);
         }
         finally
         {
@@ -360,6 +365,8 @@ public sealed class DiscordAccounts(
                 store.Save(links);
                 throw;
             }
+
+            await SyncAvatarAsync(link, member.User, token);
         }
         finally
         {
@@ -444,7 +451,7 @@ public sealed class DiscordAccounts(
         }
     }
 
-    private async Task ApplyAsync(AccountLink[] links, AccountLink link, LibraryAccess access, ImageInfo? avatar = null)
+    private async Task ApplyAsync(AccountLink[] links, AccountLink link, LibraryAccess access)
     {
         var user = OwnedUser(link);
         if (user.HasPermission(PermissionKind.IsDisabled) && !link.Suspended)
@@ -459,11 +466,6 @@ public sealed class DiscordAccounts(
         }
 
         access.Apply(user);
-        if (avatar is not null)
-        {
-            user.ProfileImage = avatar;
-        }
-
         await users.UpdateUserAsync(user);
     }
 
@@ -481,31 +483,79 @@ public sealed class DiscordAccounts(
         await sessions.RevokeUserTokens(user.Id, string.Empty);
     }
 
-    private async Task<ImageInfo?> FetchAvatarAsync(DiscordProfile profile, Guid id, CancellationToken token)
+    // Called under _gate after a link or sign-in succeeds. An image error
+    // must not undo it. The next Discord sign-in will retry.
+    private async Task SyncAvatarAsync(AccountLink link, DiscordProfile profile, CancellationToken token)
     {
-        if (string.IsNullOrEmpty(profile.Avatar))
-        {
-            return null;
-        }
-
         try
         {
             var bytes = await discord.AvatarAsync(profile, token);
             if (bytes.Length > 0)
             {
-                // A rename or recycled handle cannot overwrite another user's image.
-                var path = Path.Combine(paths.DataPath, "discord-auth", "avatars", id.ToString("N") + ".png");
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                using var stream = new MemoryStream(bytes);
-                await images.SaveImage(stream, "image/png", path);
-                return new ImageInfo(path);
+                await SaveAvatarAsync(link, bytes, token);
             }
         }
-        catch (Exception) when (!token.IsCancellationRequested)
+        catch (Exception error)
         {
-            logger.LogWarning("Could not update Discord avatar for Jellyfin user {UserId}.", id);
+            logger.LogWarning("Could not update Discord avatar for Jellyfin user {UserId} ({ErrorType}).",
+                link.UserId, error.GetType().Name);
+        }
+    }
+
+    private async Task SaveAvatarAsync(AccountLink link, byte[] bytes, CancellationToken token)
+    {
+        // Alternate between two paths belonging to this ID. Keep the active
+        // file intact until Jellyfin accepts its replacement. Never delete a
+        // local upload or another user's picture.
+        var directory = Path.Combine(paths.DataPath, "discord-auth", "avatars");
+        var first = Path.Combine(directory, $"{link.UserId:N}.png");
+        var second = Path.Combine(directory, $"{link.UserId:N}-2.png");
+        var current = users.GetUserById(link.UserId)?.ProfileImage?.Path;
+        var owned = current == first || current == second;
+        if (owned && File.Exists(current) && new FileInfo(current).Length == bytes.Length &&
+            (await File.ReadAllBytesAsync(current, token)).AsSpan().SequenceEqual(bytes))
+        {
+            return;
         }
 
-        return null;
+        Directory.CreateDirectory(directory);
+        var next = current == first ? second : first;
+        string? cleanup = next;
+        try
+        {
+            await File.WriteAllBytesAsync(next, bytes, token);
+            if (images.GetImageDimensions(next) is not { Width: > 0, Height: > 0 })
+            {
+                return;
+            }
+
+            // UpdateUserAsync also persists policy. Read the approved user
+            // again after I/O so an older copy cannot revert other edits.
+            var user = link.Manual is null ? OwnedUser(link) : ManualUser(link);
+            if (user is null || user.HasPermission(PermissionKind.IsDisabled) || user.ProfileImage?.Path != current)
+            {
+                return;
+            }
+
+            var previous = user.ProfileImage;
+            user.ProfileImage = new ImageInfo(next);
+            try
+            {
+                await users.UpdateUserAsync(user);
+                cleanup = owned ? current : null;
+            }
+            catch
+            {
+                user.ProfileImage = previous;
+                throw;
+            }
+        }
+        finally
+        {
+            if (cleanup is not null)
+            {
+                File.Delete(cleanup);
+            }
+        }
     }
 }
