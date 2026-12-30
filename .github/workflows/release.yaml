@@ -95,7 +95,9 @@ jobs:
 
       - name: Test Discord sign-in before publishing
         if: matrix.plugin.slug == 'DiscordAuth'
-        run: dotnet test Jellyfin.Plugin.DiscordAuth.Tests -c Release
+        run: |
+          dotnet test Jellyfin.Plugin.DiscordAuth.Tests -c Release
+          node --test Jellyfin.Plugin.DiscordAuth.Tests/dashboard.test.mjs
 
       - name: Publish plugin
         env:
