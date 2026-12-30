@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Jellyfin.Data;
+using Jellyfin.Data.Queries;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.DiscordAuth.Configuration;
@@ -7,25 +8,29 @@ using Jellyfin.Plugin.DiscordAuth.Services;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Net;
 using MediaBrowser.Controller.Authentication;
+using MediaBrowser.Controller.Devices;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Cryptography;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.Querying;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
 using User = Jellyfin.Database.Implementations.Entities.User;
+using Device = Jellyfin.Database.Implementations.Entities.Security.Device;
 
 namespace Jellyfin.Plugin.DiscordAuth.Tests;
 
-public sealed class AccountTests : IDisposable
+public sealed partial class AccountTests : IDisposable
 {
     private const string DiscordId = "1234567890123456789";
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory();
     private readonly IUserManager _users = Substitute.For<IUserManager>();
     private readonly ISessionManager _sessions = Substitute.For<ISessionManager>();
+    private readonly IDeviceManager _devices = Substitute.For<IDeviceManager>();
     private readonly ILibraryManager _library = Substitute.For<ILibraryManager>();
     private readonly IDiscordApi _api = Substitute.For<IDiscordApi>();
     private readonly Dictionary<Guid, User> _db = [];
@@ -43,7 +48,8 @@ public sealed class AccountTests : IDisposable
         paths.PluginConfigurationsPath.Returns(_folder.FullName);
         paths.DataPath.Returns(_folder.FullName);
         _links = new AccountLinks(paths);
-        _accounts = new DiscordAccounts(() => _settings, _api, _links, _users, _sessions, _library,
+        _devices.GetDevices(Arg.Any<DeviceQuery>()).Returns(new QueryResult<Device>());
+        _accounts = new DiscordAccounts(() => _settings, _api, _links, _users, _sessions, _devices, _library,
             new TestCrypto(), Substitute.For<INetworkManager>(), Substitute.For<IProviderManager>(),
             paths, NullLogger<DiscordAccounts>.Instance);
         _users.GetUserByName(Arg.Any<string>()).Returns(c => _db.Values.SingleOrDefault(u =>
@@ -93,6 +99,30 @@ public sealed class AccountTests : IDisposable
 
     private void Member(GuildMember? member) =>
         _api.MemberAsync(_settings, DiscordId, Arg.Any<CancellationToken>()).Returns(member);
+
+    [Fact]
+    public async Task ManualAdminLinkRequiresConfirmationAndPreservesTheOriginalSignIn()
+    {
+        var admin = AddUser("Owner", "PocketID");
+        admin.Password = "unchanged";
+        admin.SetPermission(PermissionKind.IsAdministrator, true);
+        var preview = await _accounts.PreviewLinkAsync(admin.Id, DiscordId, default);
+        Assert.True(preview.IsAdministrator);
+        await Assert.ThrowsAsync<LoginDenied>(() => _accounts.LinkAsync(preview with { IsAdministrator = false }, default));
+        Assert.Empty(_links.Read());
+        await _accounts.LinkAsync(preview, default);
+        Assert.Equal(admin.Id, (await Login("owner")).User.Id);
+        Assert.Equal(admin.Id, (await Login("new.handle")).User.Id);
+        await Refresh();
+        Assert.True(admin.HasPermission(PermissionKind.IsAdministrator));
+        Assert.Equal("PocketID", admin.AuthenticationProviderId);
+        Assert.Equal("unchanged", admin.Password);
+        Assert.Equal("Owner", admin.Username);
+        await _users.DidNotReceive().UpdateUserAsync(Arg.Any<User>());
+        await _accounts.UnlinkAsync(admin.Id, DiscordId, default);
+        await Assert.ThrowsAsync<LoginDenied>(() => Login("owner"));
+        await _sessions.DidNotReceive().RevokeUserTokens(Arg.Any<Guid>(), Arg.Any<string>());
+    }
 
     [Fact]
     public async Task DisplayNameIsIgnoredAndRenamesKeepHistory()

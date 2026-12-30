@@ -1,11 +1,13 @@
 using System.Security.Cryptography;
 using Jellyfin.Data;
+using Jellyfin.Data.Queries;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.DiscordAuth.Configuration;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Net;
 using MediaBrowser.Controller.Authentication;
+using MediaBrowser.Controller.Devices;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Controller.Session;
@@ -20,6 +22,7 @@ public sealed class DiscordAccounts(
     AccountLinks store,
     IUserManager users,
     ISessionManager sessions,
+    IDeviceManager devices,
     ILibraryManager libraries,
     ICryptoProvider crypto,
     INetworkManager network,
@@ -27,7 +30,9 @@ public sealed class DiscordAccounts(
     IApplicationPaths paths,
     ILogger<DiscordAccounts> logger) : IDisposable
 {
-    // The same singleton handles OAuth, migration and gateway events. A second
+    private const string ManualDevicePrefix = "DiscordAuth-manual-";
+
+    // The same singleton handles OAuth, linking, migration and gateway events. A second
     // first login must observe the first one's durable link before it can create.
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -42,8 +47,23 @@ public sealed class DiscordAccounts(
         {
             var links = store.Read();
             var link = links.SingleOrDefault(l => l.DiscordId == profile.Id);
-            var access = await GetAccessAsync(config, profile.Id, token);
-            if (access is null)
+            var member = await EligibleMemberAsync(config, profile.Id, token);
+            if (link?.Manual is not null)
+            {
+                // The admin selected this exact ID pair. Neither a handle change
+                // nor a role change can select or modify a Jellyfin account.
+                var target = ManualUser(link);
+                if (member is null || target is null)
+                {
+                    await RevokeManualSessionsAsync(link.UserId);
+                    throw new LoginDenied("This Discord sign-in is no longer eligible. Check membership and the linked account.");
+                }
+
+                CheckSignIn(target, remote);
+                return await AuthenticateAsync(config, link, remote);
+            }
+
+            if (member is null)
             {
                 if (link is not null)
                 {
@@ -61,6 +81,7 @@ public sealed class DiscordAccounts(
             // A name lookup can only veto a create or rename. It can never select
             // a user to sign in, grant roles to or attach an identity to.
             CheckNameAvailable(profile.Username, link?.UserId);
+            var access = await AccessAsync(config, member, token);
             if (link is null)
             {
                 link = await ProvisionAsync(links, profile, access);
@@ -72,12 +93,7 @@ public sealed class DiscordAccounts(
                 throw new LoginDenied("This Jellyfin account is disabled.");
             }
 
-            if (!user.IsParentalScheduleAllowed() ||
-                (!user.HasPermission(PermissionKind.EnableRemoteAccess) && !network.IsInLocalNetwork(remote)))
-            {
-                throw new LoginDenied("Jellyfin does not permit access at this time or from this network.");
-            }
-
+            CheckSignIn(user, remote);
             if (!string.Equals(user.Username, profile.Username, StringComparison.Ordinal))
             {
                 await users.RenameUser(user.Id, user.Username, profile.Username);
@@ -85,38 +101,52 @@ public sealed class DiscordAccounts(
 
             var avatar = await FetchAvatarAsync(profile, link.UserId, token);
             EnsureCurrent(config);
-            user = await ApplyAsync(links, link, access, avatar);
-            EnsureCurrent(config);
-
-            // Jellyfin 12 can fall back to a name lookup if the ID disappears.
-            // Supply no usable fallback and verify the returned session identity.
-            var result = await sessions.AuthenticateDirect(new AuthenticationRequest
-            {
-                UserId = link.UserId,
-                Username = string.Empty,
-                RemoteEndPoint = remote,
-                DeviceId = Guid.NewGuid().ToString("N"),
-                DeviceName = "Discord sign-in",
-                App = "Discord Auth",
-                AppVersion = typeof(Plugin).Assembly.GetName().Version!.ToString()
-            });
-            if (result.User?.Id != user.Id || string.IsNullOrEmpty(result.AccessToken) ||
-                string.IsNullOrEmpty(result.ServerId) || !ReferenceEquals(config, settings()))
-            {
-                if (!string.IsNullOrEmpty(result.AccessToken))
-                {
-                    await sessions.Logout(result.AccessToken);
-                }
-
-                throw new LoginDenied("Jellyfin could not confirm the linked account.");
-            }
-
-            return result;
+            await ApplyAsync(links, link, access, avatar);
+            return await AuthenticateAsync(config, link, remote);
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    private void CheckSignIn(User user, string remote)
+    {
+        if (!user.IsParentalScheduleAllowed() ||
+            (!user.HasPermission(PermissionKind.EnableRemoteAccess) && !network.IsInLocalNetwork(remote)))
+        {
+            throw new LoginDenied("Jellyfin does not permit access at this time or from this network.");
+        }
+    }
+
+    private async Task<AuthenticationResult> AuthenticateAsync(PluginConfiguration config, AccountLink link, string remote)
+    {
+        EnsureCurrent(config);
+        // Jellyfin 12 can fall back to a name lookup if the ID disappears.
+        // Supply no usable fallback and verify the returned session identity.
+        var result = await sessions.AuthenticateDirect(new AuthenticationRequest
+        {
+            UserId = link.UserId,
+            Username = string.Empty,
+            RemoteEndPoint = remote,
+            DeviceId = (link.Manual is null ? "" : ManualDevicePrefix) + Guid.NewGuid().ToString("N"),
+            DeviceName = "Discord sign-in",
+            App = "Discord Auth",
+            AppVersion = typeof(Plugin).Assembly.GetName().Version!.ToString()
+        });
+        if (result.User?.Id != link.UserId || string.IsNullOrEmpty(result.AccessToken) ||
+            string.IsNullOrEmpty(result.ServerId) || !ReferenceEquals(config, settings()) ||
+            (link.Manual is not null && ManualUser(link) is null))
+        {
+            if (!string.IsNullOrEmpty(result.AccessToken))
+            {
+                await sessions.Logout(result.AccessToken);
+            }
+
+            throw new LoginDenied("Jellyfin could not confirm the linked account.");
+        }
+
+        return result;
     }
 
     internal async Task RefreshAsync(PluginConfiguration config, string discordId, CancellationToken token)
@@ -131,14 +161,24 @@ public sealed class DiscordAccounts(
                 return;
             }
 
-            var access = await GetAccessAsync(config, discordId, token);
-            if (access is null)
+            var member = await EligibleMemberAsync(config, discordId, token);
+            if (link.Manual is not null)
+            {
+                if (member is null || ManualUser(link) is null)
+                {
+                    await RevokeManualSessionsAsync(link.UserId);
+                }
+
+                return;
+            }
+
+            if (member is null)
             {
                 await SuspendAsync(links, link);
                 return;
             }
 
-            await ApplyAsync(links, link, access);
+            await ApplyAsync(links, link, await AccessAsync(config, member, token));
         }
         finally
         {
@@ -150,27 +190,123 @@ public sealed class DiscordAccounts(
         user.AuthenticationProviderId == DiscordAuthenticationProvider.Legacy &&
         !user.HasPermission(PermissionKind.IsAdministrator) && !user.HasPermission(PermissionKind.IsDisabled);
 
-    // A Jellyfin administrator must explicitly pair two independently verified IDs.
-    // Old DiscordUserData entries do not establish ownership, even for Discord-only users.
-    internal async Task MigrateAsync(Guid userId, string discordId, CancellationToken token)
+    internal static bool CanLink(User user) =>
+        !user.HasPermission(PermissionKind.IsDisabled) && !string.IsNullOrWhiteSpace(user.AuthenticationProviderId);
+
+    internal sealed record LinkPreview(Guid UserId, string JellyfinUsername, bool IsAdministrator,
+        string DiscordId, string DiscordUsername);
+
+    internal async Task<LinkPreview> PreviewLinkAsync(Guid userId, string discordId, CancellationToken token) =>
+        (await ReviewAsync(store.Read(), userId, discordId, token)).Preview;
+
+    private async Task<(LinkPreview Preview, string ProviderId)> ReviewAsync(
+        AccountLink[] links, Guid userId, string discordId, CancellationToken token)
+    {
+        CheckAvailable(links, userId, discordId);
+        var member = await EligibleMemberAsync(settings(), discordId, token)
+            ?? throw new LoginDenied("Choose a server member who passed screening and has a role beyond @everyone.");
+        member.User.Validate();
+        var user = users.GetUserById(userId);
+        if (user is null || user.Id != userId || !CanLink(user))
+        {
+            throw new LoginDenied("Choose an active Jellyfin account.");
+        }
+
+        return (new(user.Id, user.Username, user.HasPermission(PermissionKind.IsAdministrator),
+            member.User.Id, member.User.Username), user.AuthenticationProviderId);
+    }
+
+    internal async Task LinkAsync(LinkPreview confirmed, CancellationToken token)
+    {
+        await _gate.WaitAsync(token);
+        try
+        {
+            // Recheck both sides when saving. A stale page cannot link a newly
+            // promoted admin or a different pair than the one just reviewed.
+            var links = store.Read();
+            var (current, provider) = await ReviewAsync(links, confirmed.UserId, confirmed.DiscordId, token);
+            if (current != confirmed)
+            {
+                throw new LoginDenied("Review both accounts again and explicitly confirm any administrator access.");
+            }
+
+            var manual = new ManualSignIn(provider, current.IsAdministrator);
+            store.Save([.. links, new AccountLink(current.DiscordId, current.UserId, Manual: manual)]);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    internal async Task UnlinkAsync(Guid userId, string discordId, CancellationToken token)
+    {
+        await _gate.WaitAsync(token);
+        try
+        {
+            var links = store.Read();
+            var link = links.SingleOrDefault(l => l.UserId == userId && l.DiscordId == discordId);
+            if (link?.Manual is null)
+            {
+                throw new LoginDenied("That manual link was not found. Refresh the page and check both accounts.");
+            }
+
+            // Unlinking must work even if Discord is offline or the user was deleted.
+            await RevokeManualSessionsAsync(userId);
+            store.Save(links.Where(l => l != link).ToArray());
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private User? ManualUser(AccountLink link)
+    {
+        var user = users.GetUserById(link.UserId);
+        return link.Manual is { } manual && user is not null && user.Id == link.UserId && CanLink(user) &&
+            user.AuthenticationProviderId == manual.ProviderId &&
+            (manual.AdministratorApproved || !user.HasPermission(PermissionKind.IsAdministrator)) ? user : null;
+    }
+
+    private async Task RevokeManualSessionsAsync(Guid userId)
+    {
+        var issued = devices.GetDevices(new DeviceQuery { UserId = userId });
+        foreach (var device in issued.Items)
+        {
+            if (device.UserId == userId && device.DeviceId.StartsWith(ManualDevicePrefix, StringComparison.Ordinal))
+            {
+                await sessions.Logout(device);
+            }
+        }
+    }
+
+    private static void CheckAvailable(AccountLink[] links, Guid userId, string discordId)
     {
         if (userId == Guid.Empty || !PluginConfiguration.ValidId(discordId))
         {
             throw new LoginDenied("Provide a Jellyfin user ID and a numeric Discord user ID.");
         }
 
+        if (links.Any(l => l.DiscordId == discordId || l.UserId == userId))
+        {
+            throw new LoginDenied("One of these IDs is already linked. Check Linked accounts before continuing.");
+        }
+    }
+
+    // A Jellyfin administrator must explicitly pair two independently verified IDs.
+    // Old DiscordUserData entries do not establish ownership, even for Discord-only users.
+    internal async Task MigrateAsync(Guid userId, string discordId, CancellationToken token)
+    {
         await _gate.WaitAsync(token);
         try
         {
             var config = settings();
             var links = store.Read();
-            if (links.Any(l => l.DiscordId == discordId || l.UserId == userId))
-            {
-                throw new LoginDenied("One of these IDs is already linked.");
-            }
-
-            var access = await GetAccessAsync(config, discordId, token)
+            CheckAvailable(links, userId, discordId);
+            var member = await EligibleMemberAsync(config, discordId, token)
                 ?? throw new LoginDenied("This Discord member is not eligible for sign-in.");
+            var access = await AccessAsync(config, member, token);
             var user = users.GetUserById(userId);
             if (user is null || !CanMigrate(user))
             {
@@ -201,7 +337,7 @@ public sealed class DiscordAccounts(
         }
     }
 
-    private async Task<LibraryAccess?> GetAccessAsync(PluginConfiguration config, string id, CancellationToken token)
+    private async Task<GuildMember?> EligibleMemberAsync(PluginConfiguration config, string id, CancellationToken token)
     {
         EnsureCurrent(config);
         config.CallbackUrl();
@@ -211,9 +347,13 @@ public sealed class DiscordAccounts(
             throw new LoginDenied("Discord membership did not match the authenticated identity.");
         }
 
-        var access = member?.CanAccess(config.ServerId) == true
-            ? await LibraryAccess.ResolveAsync(config, member, libraries, discord, token)
-            : null;
+        EnsureCurrent(config);
+        return member?.CanAccess(config.ServerId) == true ? member : null;
+    }
+
+    private async Task<LibraryAccess> AccessAsync(PluginConfiguration config, GuildMember member, CancellationToken token)
+    {
+        var access = await LibraryAccess.ResolveAsync(config, member, libraries, discord, token);
         EnsureCurrent(config);
         return access;
     }
@@ -274,7 +414,7 @@ public sealed class DiscordAccounts(
         }
     }
 
-    private async Task<User> ApplyAsync(AccountLink[] links, AccountLink link, LibraryAccess access, ImageInfo? avatar = null)
+    private async Task ApplyAsync(AccountLink[] links, AccountLink link, LibraryAccess access, ImageInfo? avatar = null)
     {
         var user = OwnedUser(link);
         if (user.HasPermission(PermissionKind.IsDisabled) && !link.Suspended)
@@ -295,7 +435,6 @@ public sealed class DiscordAccounts(
         }
 
         await users.UpdateUserAsync(user);
-        return user;
     }
 
     private async Task SuspendAsync(AccountLink[] links, AccountLink link)

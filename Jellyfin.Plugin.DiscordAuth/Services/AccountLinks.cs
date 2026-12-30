@@ -4,7 +4,11 @@ using MediaBrowser.Common.Configuration;
 
 namespace Jellyfin.Plugin.DiscordAuth.Services;
 
-internal sealed record AccountLink(string DiscordId, Guid UserId, bool Suspended = false);
+// Links written by 1.0.0.0 have no Manual field and remain Discord-managed.
+// A manual link adds a sign-in method to an account managed elsewhere.
+internal sealed record AccountLink(string DiscordId, Guid UserId, bool Suspended = false, ManualSignIn? Manual = null);
+
+internal sealed record ManualSignIn(string ProviderId, bool AdministratorApproved);
 
 // Never accept links from a dashboard configuration update. An old settings page
 // must not be able to overwrite a login that happened while it was open.
@@ -58,9 +62,10 @@ public sealed class AccountLinks(IApplicationPaths paths)
         var users = new HashSet<Guid>();
         var discord = new HashSet<string>(StringComparer.Ordinal);
         if (links.Any(l => l is null || !PluginConfiguration.ValidId(l.DiscordId) || l.UserId == Guid.Empty
+            || (l.Manual is not null && (l.Suspended || string.IsNullOrWhiteSpace(l.Manual.ProviderId)))
             || !discord.Add(l.DiscordId) || !users.Add(l.UserId)))
         {
-            throw new InvalidDataException("Discord account links must contain unique, non-empty IDs for both services.");
+            throw new InvalidDataException("Invalid Discord account link or duplicate account ID.");
         }
     }
 }

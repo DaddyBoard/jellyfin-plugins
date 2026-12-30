@@ -51,6 +51,30 @@
                 <div id="daLibraries"></div>
                 <button is="emby-button" class="raised button-submit block" type="submit">Save settings</button>
             </form>
+            <h2>Link an existing account</h2>
+            <p>Add Discord as another way to sign in. The account keeps its name, login provider, avatar, history and Jellyfin permissions. Discord library and administrator roles will not change them.</p>
+            <p id="daNoCandidates" class="hide">Every active Jellyfin account is already linked.</p>
+            <form id="daLink" autocomplete="off">
+                <div class="selectContainer">
+                    <label class="inputLabel" for="daTarget">Jellyfin account</label>
+                    <select is="emby-select" id="daTarget" required></select>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel" for="daDiscordId">Discord user ID</label>
+                    <input is="emby-input" id="daDiscordId" required inputmode="numeric" pattern="[1-9][0-9]{0,19}">
+                    <p class="fieldDescription">In Discord, enable Developer Mode and use Copy User ID on the member's profile. Confirm the ID with the account owner.</p>
+                </div>
+                <button is="emby-button" class="raised block" type="submit" id="daVerify">Verify Discord ID</button>
+                <div id="daReview" class="hide">
+                    <p role="status" id="daPair"></p>
+                    <label class="checkboxContainer hide" id="daAdminWarning">
+                        <input is="emby-checkbox" type="checkbox" id="daApproveAdmin">
+                        <span>I verified the Discord ID and understand this gives full Jellyfin administrator access.</span>
+                    </label>
+                    <button is="emby-button" type="button" id="daConfirm" class="raised button-submit block">Link account</button>
+                </div>
+            </form>
+            <p role="status" id="daLinkStatus"></p>
             <h2>Linked accounts</h2>
             <div id="daLinks"></div>
             <form id="daMigration" class="hide">
@@ -71,11 +95,21 @@
         const find = id => root.querySelector('#' + id);
         const form = find('daSettings');
         const migration = find('daMigration');
+        const linkForm = find('daLink');
+        const target = find('daTarget');
+        const discordId = find('daDiscordId');
+        const approval = find('daApproveAdmin');
+        const linkStatus = find('daLinkStatus');
         const status = find('daStatus');
         const get = path => ApiClient.getJSON(ApiClient.getUrl('DiscordAuth/' + path));
+        const post = (path, body, dataType) => ApiClient.ajax({
+            type: 'POST', url: ApiClient.getUrl('DiscordAuth/' + path),
+            dataType, contentType: 'application/json', data: JSON.stringify(body)
+        });
         const fields = ['ServerUrl', 'ClientId', 'ClientSecret', 'ServerId', 'BotToken'];
         let mappings = [];
         let info;
+        let review;
         function roles(select, selected, blank) {
             select.replaceChildren(new Option(blank, ''));
             for (const r of info.Roles) select.add(new Option(r.Name, r.Id));
@@ -110,32 +144,111 @@
                 return () => ({ LibraryId: library.ItemId, RoleId: select.value, UseDefaultAssign: auto.checked });
             });
         }
-        async function run(task) {
+        async function run(task, output = status) {
             Dashboard.showLoadingMsg();
             try { await task(); }
             catch (error) {
-                status.textContent = 'Could not complete that action. Check settings, membership and verified account IDs.';
-                status.scrollIntoView();
+                let reason;
+                if (error?.status === 400 || error?.status === 503) {
+                    const body = await error.text().catch(() => '');
+                    try { reason = JSON.parse(body); }
+                    catch { if (error.headers.get('Content-Type')?.startsWith('text/plain')) reason = body; }
+                }
+                output.textContent = typeof reason === 'string' && reason.length
+                    ? reason : 'Could not complete that action. Check settings, membership and verified account IDs.';
+                output.scrollIntoView({ block: 'nearest' });
             } finally { Dashboard.hideLoadingMsg(); }
+        }
+        function resetReview() {
+            review = null;
+            approval.checked = false;
+            find('daReview').classList.add('hide');
+            find('daVerify').classList.remove('hide');
+            linkStatus.textContent = '';
+        }
+        function renderAccounts(data) {
+            resetReview();
+            discordId.value = '';
+            target.replaceChildren(new Option('Choose an account', ''));
+            for (const u of data.LinkableUsers) {
+                target.add(new Option(u.Username + (u.IsAdministrator ? ' (Administrator)' : ''), u.Id));
+            }
+            linkForm.classList.toggle('hide', !data.LinkableUsers.length);
+            find('daNoCandidates').classList.toggle('hide', !!data.LinkableUsers.length);
+            const links = find('daLinks');
+            links.textContent = data.Links.length ? '' : 'No accounts linked yet.';
+            for (const account of data.Links) {
+                const line = document.createElement('p');
+                const name = account.Username || 'Missing Jellyfin user';
+                line.textContent = name + ' · ' + account.DiscordId +
+                    (account.Manual ? ' · Additional sign-in' : ' · Discord-managed') + (account.Suspended ? ' · Suspended' : '');
+                if (account.Manual) {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'raised emby-button';
+                    button.textContent = 'Unlink';
+                    button.setAttribute('aria-label', 'Unlink Discord from ' + name);
+                    button.addEventListener('click', () => unlink(account, name));
+                    line.append(' ', button);
+                }
+                links.append(line);
+            }
+            migration.classList.toggle('hide', !data.LegacyUsers.length);
+            migration.reset();
+            find('daPrevious').replaceChildren(new Option('Choose an account', ''));
+            for (const u of data.LegacyUsers) find('daPrevious').add(new Option(u.Username + ' · ' + u.Id, u.Id));
         }
         async function load() {
             info = await get('ConfigurationData');
             show(await ApiClient.getPluginConfiguration(pluginId));
             status.textContent = info.Connected ? 'Discord server connected.' : 'Save valid server and bot settings to load Discord roles.';
             find('daImport').classList.toggle('hide', !info.CanImport);
-            const links = find('daLinks');
-            links.textContent = info.Links.length ? '' : 'No accounts linked yet.';
-            for (const account of info.Links) {
-                const line = document.createElement('p');
-                line.textContent = (account.Username || 'Missing Jellyfin user') + ' · ' + account.DiscordId + (account.Suspended ? ' · suspended' : '');
-                links.append(line);
-            }
-            migration.classList.toggle('hide', !info.LegacyUsers.length);
-            migration.reset();
-            find('daPrevious').replaceChildren(new Option('Choose an account', ''));
-            for (const u of info.LegacyUsers) find('daPrevious').add(new Option(u.Username + ' · ' + u.Id, u.Id));
+            renderAccounts(info);
         }
         root.addEventListener('pageshow', () => run(load));
+        target.addEventListener('change', resetReview);
+        discordId.addEventListener('input', resetReview);
+        linkForm.addEventListener('submit', event => {
+            event.preventDefault();
+            resetReview();
+            run(async () => {
+                const pair = { UserId: target.value, DiscordId: discordId.value };
+                const preview = await post('Link/Preview', pair, 'json');
+                if (preview.UserId !== target.value || preview.DiscordId !== discordId.value) return;
+                review = preview;
+                find('daPair').textContent = '@' + preview.DiscordUsername + ' (' + preview.DiscordId +
+                    ') will be able to sign in as ' + preview.JellyfinUsername + (preview.IsAdministrator ? ' (Administrator).' : '.');
+                find('daAdminWarning').classList.toggle('hide', !preview.IsAdministrator);
+                find('daConfirm').disabled = preview.IsAdministrator;
+                find('daVerify').classList.add('hide');
+                find('daReview').classList.remove('hide');
+                find('daReview').scrollIntoView({ block: 'nearest' });
+            }, linkStatus);
+        });
+        approval.addEventListener('change', () => {
+            find('daConfirm').disabled = !approval.checked;
+        });
+        find('daConfirm').addEventListener('click', () => {
+            if (!review || review.UserId !== target.value || review.DiscordId !== discordId.value ||
+                (review.IsAdministrator && !approval.checked)) return;
+            const { UserId, DiscordId, DiscordUsername, JellyfinUsername } = review;
+            const ConfirmAdministrator = approval.checked;
+            resetReview();
+            run(async () => {
+                await post('Link', { UserId, DiscordId, JellyfinUsername, DiscordUsername, ConfirmAdministrator });
+                renderAccounts(await get('ConfigurationData'));
+                linkStatus.textContent = 'Linked @' + DiscordUsername + ' to ' + JellyfinUsername + '.';
+            }, linkStatus);
+        });
+        function unlink({ UserId, DiscordId }, name) {
+            if (!window.confirm('Unlink Discord ID ' + DiscordId + ' from ' + name +
+                '? This signs out sessions created through this link. Other sign-in methods stay active.')) return;
+            run(async () => {
+                await post('Unlink', { UserId, DiscordId });
+                renderAccounts(await get('ConfigurationData'));
+                linkStatus.textContent = 'Removed Discord sign-in from ' + name + '.';
+            }, linkStatus);
+        }
         find('daImport').addEventListener('click', () => run(async () => {
             show(await get('PreviousSettings'));
             status.textContent = 'Loaded connection and role settings only. Review them and save.';
@@ -165,9 +278,8 @@
             const DiscordId = migration.elements.DiscordId.value;
             if (!window.confirm('Link Discord ID ' + DiscordId + ' to ' + find('daPrevious').selectedOptions[0].text + ' and sign out its sessions?')) return;
             run(async () => {
-                await ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('DiscordAuth/Migrate'),
-                    contentType: 'application/json', data: JSON.stringify({ UserId, DiscordId }) });
-                await load();
+                await post('Migrate', { UserId, DiscordId });
+                renderAccounts(await get('ConfigurationData'));
                 Dashboard.alert('Verified account linked.');
             });
         });

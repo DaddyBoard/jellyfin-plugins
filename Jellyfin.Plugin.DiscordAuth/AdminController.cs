@@ -1,5 +1,7 @@
 using System.Xml;
 using System.Xml.Serialization;
+using Jellyfin.Data;
+using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.DiscordAuth.Configuration;
 using Jellyfin.Plugin.DiscordAuth.Services;
 using MediaBrowser.Common.Api;
@@ -7,6 +9,7 @@ using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.DiscordAuth;
 
@@ -21,7 +24,8 @@ public sealed class AdminController(
     ILibraryManager library,
     IUserManager users,
     AccountLinks store,
-    DiscordAccounts accounts) : ControllerBase
+    DiscordAccounts accounts,
+    ILogger<AdminController> logger) : ControllerBase
 {
     private string LegacyFile => Path.Combine(paths.PluginConfigurationsPath, "JellyfinDiscordAuth.xml");
 
@@ -45,17 +49,25 @@ public sealed class AdminController(
         }
 
         var links = store.Read();
-        var candidates = users.GetUsers().Where(DiscordAccounts.CanMigrate)
-            .Where(u => !links.Any(l => l.UserId == u.Id))
-            .Select(u => new { u.Id, u.Username }).OrderBy(u => u.Username);
+        var linked = links.Select(l => l.UserId).ToHashSet();
+        var candidates = users.GetUsers().Where(u => !linked.Contains(u.Id) && DiscordAccounts.CanLink(u))
+            .OrderBy(u => u.Username).ToArray();
         return Ok(new
         {
             Connected = connected,
             Roles = roles.OrderBy(r => r.Name),
             Libraries = library.GetVirtualFolders().Select(f => new { f.ItemId, f.Name }).OrderBy(f => f.Name),
             CanImport = System.IO.File.Exists(LegacyFile),
-            LegacyUsers = candidates,
-            Links = links.Select(l => new { l.UserId, l.DiscordId, Username = users.GetUserById(l.UserId)?.Username, l.Suspended })
+            LegacyUsers = candidates.Where(DiscordAccounts.CanMigrate).Select(u => new { u.Id, u.Username }),
+            LinkableUsers = candidates.Select(u => new
+            {
+                u.Id, u.Username, IsAdministrator = u.HasPermission(PermissionKind.IsAdministrator)
+            }),
+            Links = links.Select(l => new
+            {
+                l.UserId, l.DiscordId, Username = users.GetUserById(l.UserId)?.Username,
+                l.Suspended, Manual = l.Manual is not null
+            })
         });
     }
 
@@ -82,9 +94,61 @@ public sealed class AdminController(
         return (PluginConfiguration)serializer.Deserialize(reader)!;
     }
 
+    [HttpPost("Link/Preview")]
+    [Consumes("application/json")]
+    public Task<IActionResult> Preview([FromBody] AccountPair request, CancellationToken token) =>
+        AsAdministrator(async _ => Ok(await accounts.PreviewLinkAsync(request.UserId, request.DiscordId, token)), token);
+
+    [HttpPost("Link")]
+    [Consumes("application/json")]
+    public Task<IActionResult> Link([FromBody] LinkRequest request, CancellationToken token) =>
+        AsAdministrator(async actor =>
+        {
+            await accounts.LinkAsync(new(request.UserId, request.JellyfinUsername, request.ConfirmAdministrator,
+                request.DiscordId, request.DiscordUsername), token);
+            logger.LogInformation("Administrator {Actor} added Discord sign-in to Jellyfin user {Target}.", actor, request.UserId);
+            return NoContent();
+        }, token);
+
+    [HttpPost("Unlink")]
+    [Consumes("application/json")]
+    public Task<IActionResult> Unlink([FromBody] AccountPair request, CancellationToken token) =>
+        AsAdministrator(async actor =>
+        {
+            await accounts.UnlinkAsync(request.UserId, request.DiscordId, token);
+            logger.LogInformation("Administrator {Actor} removed Discord sign-in from Jellyfin user {Target}.", actor, request.UserId);
+            return NoContent();
+        }, token);
+
+    // Jellyfin's elevation policy also accepts server API keys. A change to a
+    // user's login methods requires a signed-in, active administrator.
+    private async Task<IActionResult> AsAdministrator(Func<Guid, Task<IActionResult>> action, CancellationToken token)
+    {
+        if (!Guid.TryParse(User.FindFirst("Jellyfin-UserId")?.Value, out var actor) || actor == Guid.Empty ||
+            users.GetUserById(actor) is not { } admin || !admin.HasPermission(PermissionKind.IsAdministrator) ||
+            admin.HasPermission(PermissionKind.IsDisabled))
+        {
+            return Forbid();
+        }
+
+        try
+        {
+            return await action(actor);
+        }
+        catch (LoginDenied error)
+        {
+            return BadRequest(error.Message);
+        }
+        catch (Exception error) when (!token.IsCancellationRequested &&
+            error is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            return StatusCode(503, "Could not verify the Discord member. Check the bot settings and try again.");
+        }
+    }
+
     [HttpPost("Migrate")]
     [Consumes("application/json")]
-    public async Task<IActionResult> Migrate([FromBody] Migration request, CancellationToken token)
+    public async Task<IActionResult> Migrate([FromBody] AccountPair request, CancellationToken token)
     {
         try
         {
@@ -97,5 +161,8 @@ public sealed class AdminController(
         }
     }
 
-    public sealed record Migration(Guid UserId, string DiscordId);
+    public sealed record AccountPair(Guid UserId, string DiscordId);
+
+    public sealed record LinkRequest(Guid UserId, string DiscordId, string JellyfinUsername,
+        string DiscordUsername, bool ConfirmAdministrator);
 }

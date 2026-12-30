@@ -6,13 +6,13 @@ using Jellyfin.Plugin.DiscordAuth.Configuration;
 
 namespace Jellyfin.Plugin.DiscordAuth.Services;
 
-public sealed record DiscordProfile(string Id, string Username, string? Avatar = null)
+public sealed record DiscordProfile(string Id, string Username, string? Avatar = null, bool Bot = false)
 {
     public void Validate()
     {
         // Only consume the handle returned by /users/@me. Never sanitize two
         // different identities into the same string or fall back to a nickname.
-        if (!PluginConfiguration.ValidId(Id) || Username is not { Length: >= 2 and <= 32 }
+        if (Bot || !PluginConfiguration.ValidId(Id) || Username is not { Length: >= 2 and <= 32 }
             || Username.Contains("..", StringComparison.Ordinal)
             || Username.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '.' && c != '_'))
         {
@@ -24,7 +24,7 @@ public sealed record DiscordProfile(string Id, string Username, string? Avatar =
 public sealed record GuildMember(DiscordProfile User, string[] Roles, bool Pending = false)
 {
     public bool CanAccess(string serverId) =>
-        !Pending && Roles.Any(id => PluginConfiguration.ValidId(id) && id != serverId);
+        !User.Bot && !Pending && Roles.Any(id => PluginConfiguration.ValidId(id) && id != serverId);
 }
 
 public sealed record GuildRole(string Id, string Name);
