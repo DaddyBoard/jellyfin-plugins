@@ -264,12 +264,15 @@ public sealed class DiscordAccounts(
     private User? ManualUser(AccountLink link)
     {
         var user = users.GetUserById(link.UserId);
-        return link.Manual is { } manual && user is not null && user.Id == link.UserId && CanLink(user) &&
-            user.AuthenticationProviderId == manual.ProviderId &&
-            (manual.AdministratorApproved || !user.HasPermission(PermissionKind.IsAdministrator)) ? user : null;
+        return user is not null && user.Id == link.UserId && link.Manual is { } manual &&
+            MatchesApproval(user, manual) ? user : null;
     }
 
-    private async Task RevokeManualSessionsAsync(Guid userId)
+    internal static bool MatchesApproval(User user, ManualSignIn manual) =>
+        CanLink(user) && user.AuthenticationProviderId == manual.ProviderId &&
+        (manual.AdministratorApproved || !user.HasPermission(PermissionKind.IsAdministrator));
+
+    internal async Task RevokeManualSessionsAsync(Guid userId)
     {
         var issued = devices.GetDevices(new DeviceQuery { UserId = userId });
         foreach (var device in issued.Items)

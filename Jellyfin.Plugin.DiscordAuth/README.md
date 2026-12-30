@@ -14,7 +14,7 @@ Available in **1.0.0.1** and later. Update the plugin and restart Jellyfin. Exis
 4. Check the returned Discord username, ID and Jellyfin account. For an administrator, tick the confirmation only if this Discord account should have **full Jellyfin administrator access**. Select **Link account**.
 5. Test **Sign in with Discord** in a private window. The existing account keeps its username, password, authentication provider, avatar, permissions and history. No Discord administrator role is required. Membership checks still apply.
 
-Only one Discord ID can be paired with each Jellyfin account. **Linked accounts → Unlink** removes an additional sign-in and ends sessions issued through that link. Other login methods stay active. If the provider changes or a regular account becomes an administrator, review the account and unlink and link it again before using Discord to sign in.
+Only one Discord ID can be paired with each Jellyfin account. **Linked accounts → Unlink** removes an additional sign-in and ends sessions issued through that link. Other login methods stay active. If you change the login provider or promote a regular account to administrator, version 1.0.0.2 also ends the existing Discord sessions when Jellyfin reports that change. Review the account, unlink it and confirm a new link to use Discord again.
 
 **New members** get a Discord-managed account automatically when they are eligible, their username is free and **Pause new account creation** is off. A matching name alone cannot grant access. For an existing account, add the mapping before the first Discord sign-in to avoid creating a separate account. You can add links while registration is paused.
 

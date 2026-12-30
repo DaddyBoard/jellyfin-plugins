@@ -1,8 +1,10 @@
 using System.Net;
+using Jellyfin.Data.Events.Users;
 using Jellyfin.Plugin.DiscordAuth.Configuration;
 using Jellyfin.Plugin.DiscordAuth.Services;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Authentication;
+using MediaBrowser.Controller.Events;
 using MediaBrowser.Controller.Plugins;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,6 +21,7 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.TryAddEnumerable(ServiceDescriptor.Singleton<IAuthenticationProvider, DiscordAuthenticationProvider>());
         serviceCollection.AddSingleton<AccountLinks>();
         serviceCollection.AddSingleton<DiscordAccounts>();
+        serviceCollection.AddScoped<IEventConsumer<UserUpdatedEventArgs>, ManualSignInChanges>();
         serviceCollection.AddSingleton<IDiscordApi, DiscordApi>();
         serviceCollection.AddHttpClient(nameof(DiscordApi), client =>
         {

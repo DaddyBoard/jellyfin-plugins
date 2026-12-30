@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Jellyfin.Data;
+using Jellyfin.Data.Events.Users;
 using Jellyfin.Data.Queries;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Database.Implementations.Entities.Security;
@@ -168,6 +169,35 @@ public sealed partial class AccountTests
         Assert.False(user.HasPermission(PermissionKind.IsDisabled));
         Assert.True(user.HasPermission(PermissionKind.IsAdministrator));
         Assert.Equal("PocketID", user.AuthenticationProviderId);
+    }
+
+    [Fact]
+    public async Task PolicyChangesEndSessionsThatNoLongerMatchTheManualApproval()
+    {
+        var user = AddUser("existing", "PocketID");
+        await Link(user);
+        var discord = new Device(user.Id, "Discord Auth", "1", "Browser", "DiscordAuth-manual-123");
+        var local = new Device(user.Id, "Jellyfin", "1", "Browser", "local");
+        _devices.GetDevices(Arg.Is<DeviceQuery>(q => q.UserId == user.Id))
+            .Returns(new QueryResult<Device>([discord, local]));
+        var consumer = new ManualSignInChanges(_links, _accounts);
+        await consumer.OnEvent(new UserUpdatedEventArgs(user));
+        await _sessions.DidNotReceive().Logout(Arg.Any<Device>());
+
+        user.SetPermission(PermissionKind.IsAdministrator, true);
+        await consumer.OnEvent(new UserUpdatedEventArgs(user));
+        await _sessions.Received(1).Logout(discord);
+        Assert.True(user.HasPermission(PermissionKind.IsAdministrator));
+
+        await _accounts.UnlinkAsync(user.Id, DiscordId, default);
+        await Link(user);
+        _sessions.ClearReceivedCalls();
+        await consumer.OnEvent(new UserUpdatedEventArgs(user));
+        await _sessions.DidNotReceive().Logout(Arg.Any<Device>());
+        user.AuthenticationProviderId = "Local";
+        await consumer.OnEvent(new UserUpdatedEventArgs(user));
+        await _sessions.Received(1).Logout(discord);
+        await _sessions.DidNotReceive().Logout(local);
     }
 
     [Fact]
