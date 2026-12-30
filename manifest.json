@@ -138,5 +138,23 @@
         "version": "1.0.0"
       }
     ]
+  },
+  {
+    "guid": "c0154983-fcf6-4010-b739-d5bea67b5732",
+    "name": "Discord Auth (DaddyBoard)",
+    "description": "Signs members into Jellyfin using their Discord username and permanent Discord user ID. Supports library roles, avatars and server leave events. Remove other DiscordAuth plugins before installing. Review old accounts individually in settings.\n",
+    "overview": "Discord sign-in with server membership checks and ID-based account links.",
+    "owner": "DaddyBoard",
+    "category": "Authentication",
+    "versions": [
+      {
+        "checksum": "f3ecf776d106c60356777e811ed62579",
+        "changelog": "Add Discord Auth with permanent account links and Discord usernames\n\nJellyfin 12.4. Remove the previous Discord Auth plugin before installing. Import connection settings, review existing Discord users by ID, and enable sign-in for eligible server members.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/DaddyBoard/jellyfin-plugins/releases/download/DiscordAuth-v1.0.0.0/DiscordAuth_1.0.0.0.zip",
+        "timestamp": "2026-12-30T20:30:25Z",
+        "version": "1.0.0.0"
+      }
+    ]
   }
 ]
