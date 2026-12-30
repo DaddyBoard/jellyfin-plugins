@@ -6,7 +6,7 @@ Collection of Jellyfin 12 plugins.
 
 ### Discord Auth (DaddyBoard)
 
-Sign in with a Discord username and a verified server membership. Permanent Discord IDs link to individual Jellyfin user IDs. Supports role-based library access, avatars and an administrator-reviewed migration from Discord Authentication.
+Sign in with a Discord username and a verified server membership. Eligible newcomers get a new account automatically. Administrators can [link a Discord ID to an existing account](Jellyfin.Plugin.DiscordAuth/README.md#link-an-existing-account), including an administrator, while preserving the original login methods and permissions.
 
 Requires Jellyfin 12.4 and a Discord application with a bot. Remove the previous DiscordAuth plugin before installing.
 

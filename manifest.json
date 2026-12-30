@@ -142,7 +142,7 @@
   {
     "guid": "c0154983-fcf6-4010-b739-d5bea67b5732",
     "name": "Discord Auth (DaddyBoard)",
-    "description": "Signs members into Jellyfin using their Discord username and permanent Discord user ID. Supports library roles, avatars and server leave events. Remove other DiscordAuth plugins before installing. Review old accounts individually in settings.\n",
+    "description": "Signs members into Jellyfin using their Discord username and permanent Discord user ID. Administrators can add Discord sign-in to existing accounts while preserving their login methods and permissions. Supports library roles, avatars and server leave events. Remove other DiscordAuth plugins before installing.\n",
     "overview": "Discord sign-in with server membership checks and ID-based account links.",
     "owner": "DaddyBoard",
     "category": "Authentication",
