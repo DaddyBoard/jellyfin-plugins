@@ -18,6 +18,16 @@ Only one Discord ID can be paired with each Jellyfin account. **Linked accounts 
 
 **New members** get a Discord-managed account automatically when they are eligible, their username is free and **Pause new account creation** is off. A matching name alone cannot grant access. For an existing account, add the mapping before the first Discord sign-in to avoid creating a separate account. You can add links while registration is paused.
 
+### Recover a link after deleting a duplicate Jellyfin account
+
+From **1.0.0.4**, open **Linked accounts** and find **Missing Jellyfin user** with the member's Discord ID. The ID stays reserved after deletion so signing in again cannot create another duplicate.
+
+1. Choose **Relink**. The form fills in the Discord ID. Select the member's existing Jellyfin account.
+2. Choose **Verify Discord ID** and check the returned Discord username, ID and Jellyfin account with the owner.
+3. Select **Relink account**. The member can sign in immediately with Discord. Their existing Jellyfin account keeps its history, permissions and other sign-in methods. This does not recover data from the deleted account.
+
+Use **Remove link** only if you want to release the ID. The next eligible sign-in can create a fresh account if registration is open and the username is available. Both recovery actions require the previous Jellyfin user to be missing. Disabled users and users with a changed provider still exist.
+
 ### Empty Jellyfin account dropdown
 
 On servers with media libraries, versions 1.0.0.1 and 1.0.0.2 could stop loading the dashboard before showing any accounts. Update to **1.0.0.3** or later, restart Jellyfin and hard-refresh the web client. Verify any saved library roles before saving settings. If a single account is missing, check **Linked accounts** and confirm the user is enabled in **Dashboard → Users**.
@@ -47,7 +57,7 @@ Installing the plugin does not invalidate sessions issued by older plugins. If a
 - A successful sign-in requires a fresh membership check, completed membership screening and at least one role beyond `@everyone`. A missing configuration or unavailable membership check blocks sign-in.
 - The first login creates a Discord-only account if registration is open and the username is free. An existing name never authorizes linking, even if the original account was deleted and a replacement uses its name.
 - Loss of membership or all eligible roles suspends a Discord-managed account and revokes its sessions. On a manually linked account, the plugin only ends sessions issued through that link. It never synchronizes Discord permissions onto the existing Jellyfin account. Verified rejoining can lift a suspension made by this plugin. Manually disabled accounts stay disabled. Live updates require a working gateway connection.
-- Back up `plugins/configurations/Jellyfin.Plugin.DiscordAuth.links.json` with the Jellyfin database. It holds the one-to-one ID pairs and suspension flags. Missing user records, changed providers, invalid files and duplicate IDs fail closed. To retire a stale binding, stop Jellyfin, back up the file, verify both IDs and remove only that entry. The plugin never automatically reassigns a deleted account.
+- Back up `plugins/configurations/Jellyfin.Plugin.DiscordAuth.links.json` with the Jellyfin database. It holds the one-to-one ID pairs and suspension flags. Missing user records, changed providers, invalid files and duplicate IDs block sign-in. Use **Linked accounts** to recover a missing user's link. The plugin never automatically reassigns a deleted account.
 - The plugin authenticates Jellyfin Web. Other clients can use Jellyfin Quick Connect if enabled.
 
 ## Build and test

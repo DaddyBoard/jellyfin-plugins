@@ -194,7 +194,7 @@ public sealed class DiscordAccounts(
         !user.HasPermission(PermissionKind.IsDisabled) && !string.IsNullOrWhiteSpace(user.AuthenticationProviderId);
 
     internal sealed record LinkPreview(Guid UserId, string JellyfinUsername, bool IsAdministrator,
-        string DiscordId, string DiscordUsername);
+        string DiscordId, string DiscordUsername, Guid? MissingUserId = null);
 
     internal async Task<LinkPreview> PreviewLinkAsync(Guid userId, string discordId, CancellationToken token) =>
         (await ReviewAsync(store.Read(), userId, discordId, token)).Preview;
@@ -202,7 +202,7 @@ public sealed class DiscordAccounts(
     private async Task<(LinkPreview Preview, string ProviderId)> ReviewAsync(
         AccountLink[] links, Guid userId, string discordId, CancellationToken token)
     {
-        CheckAvailable(links, userId, discordId);
+        var missingUserId = CheckAvailable(links, userId, discordId, allowMissing: true);
         var member = await EligibleMemberAsync(settings(), discordId, token)
             ?? throw new LoginDenied("Choose a server member who passed screening and has a role beyond @everyone.");
         member.User.Validate();
@@ -213,7 +213,7 @@ public sealed class DiscordAccounts(
         }
 
         return (new(user.Id, user.Username, user.HasPermission(PermissionKind.IsAdministrator),
-            member.User.Id, member.User.Username), user.AuthenticationProviderId);
+            member.User.Id, member.User.Username, missingUserId), user.AuthenticationProviderId);
     }
 
     internal async Task LinkAsync(LinkPreview confirmed, CancellationToken token)
@@ -225,13 +225,17 @@ public sealed class DiscordAccounts(
             // promoted admin or a different pair than the one just reviewed.
             var links = store.Read();
             var (current, provider) = await ReviewAsync(links, confirmed.UserId, confirmed.DiscordId, token);
-            if (current != confirmed)
+            if (current != confirmed ||
+                (current.MissingUserId is Guid previous && users.GetUserById(previous) is not null))
             {
                 throw new LoginDenied("Review both accounts again and explicitly confirm any administrator access.");
             }
 
+            // Replace a reviewed missing link in one write. Sign-in must never
+            // see the Discord ID as free and provision another account.
             var manual = new ManualSignIn(provider, current.IsAdministrator);
-            store.Save([.. links, new AccountLink(current.DiscordId, current.UserId, Manual: manual)]);
+            store.Save([.. links.Where(l => l.UserId != current.MissingUserId),
+                new AccountLink(current.DiscordId, current.UserId, Manual: manual)]);
         }
         finally
         {
@@ -239,20 +243,30 @@ public sealed class DiscordAccounts(
         }
     }
 
-    internal async Task UnlinkAsync(Guid userId, string discordId, CancellationToken token)
+    internal async Task UnlinkAsync(Guid userId, string discordId, CancellationToken token, bool missingOnly = false)
     {
         await _gate.WaitAsync(token);
         try
         {
             var links = store.Read();
             var link = links.SingleOrDefault(l => l.UserId == userId && l.DiscordId == discordId);
-            if (link?.Manual is null)
+            if (missingOnly)
+            {
+                if (link is null || users.GetUserById(userId) is not null)
+                {
+                    throw new LoginDenied("The link changed or the Jellyfin user still exists. Refresh Linked accounts.");
+                }
+            }
+            else if (link?.Manual is null)
             {
                 throw new LoginDenied("That manual link was not found. Refresh the page and check both accounts.");
             }
+            else
+            {
+                // Unlinking must work even if Discord is offline.
+                await RevokeManualSessionsAsync(userId);
+            }
 
-            // Unlinking must work even if Discord is offline or the user was deleted.
-            await RevokeManualSessionsAsync(userId);
             store.Save(links.Where(l => l != link).ToArray());
         }
         finally
@@ -284,17 +298,30 @@ public sealed class DiscordAccounts(
         }
     }
 
-    private static void CheckAvailable(AccountLink[] links, Guid userId, string discordId)
+    private Guid? CheckAvailable(AccountLink[] links, Guid userId, string discordId, bool allowMissing = false)
     {
         if (userId == Guid.Empty || !PluginConfiguration.ValidId(discordId))
         {
             throw new LoginDenied("Provide a Jellyfin user ID and a numeric Discord user ID.");
         }
 
-        if (links.Any(l => l.DiscordId == discordId || l.UserId == userId))
+        if (links.Any(l => l.UserId == userId))
         {
-            throw new LoginDenied("One of these IDs is already linked. Check Linked accounts before continuing.");
+            throw new LoginDenied("That Jellyfin account is already linked. Check Linked accounts before continuing.");
         }
+
+        var previous = links.SingleOrDefault(l => l.DiscordId == discordId);
+        if (previous is null)
+        {
+            return null;
+        }
+
+        if (allowMissing && users.GetUserById(previous.UserId) is null)
+        {
+            return previous.UserId;
+        }
+
+        throw new LoginDenied("That Discord ID is already linked. Check Linked accounts before continuing.");
     }
 
     // A Jellyfin administrator must explicitly pair two independently verified IDs.

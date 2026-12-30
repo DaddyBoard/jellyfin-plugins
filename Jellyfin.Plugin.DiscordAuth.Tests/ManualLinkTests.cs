@@ -222,6 +222,7 @@ public sealed partial class AccountTests
             Assert.IsType<ForbidResult>(await controller.Preview(pair, default));
             Assert.IsType<ForbidResult>(await controller.Link(request, default));
             Assert.IsType<ForbidResult>(await controller.Unlink(pair, default));
+            Assert.IsType<ForbidResult>(await controller.RemoveMissing(pair, default));
         }
 
         Assert.Empty(_links.Read());

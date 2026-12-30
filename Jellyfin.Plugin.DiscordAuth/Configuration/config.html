@@ -173,6 +173,15 @@
             find('daVerify').classList.remove('hide');
             linkStatus.textContent = '';
         }
+        function accountButton(label, description, action) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'raised emby-button';
+            button.textContent = label;
+            button.setAttribute('aria-label', label + ' ' + description);
+            button.addEventListener('click', action);
+            return button;
+        }
         function renderAccounts(data) {
             resetReview();
             discordId.value = '';
@@ -190,14 +199,20 @@
                 const name = account.Username || 'Missing Jellyfin user';
                 line.textContent = name + ' · ' + account.DiscordId +
                     (account.Manual ? ' · Additional sign-in' : ' · Discord-managed') + (account.Suspended ? ' · Suspended' : '');
-                if (account.Manual) {
-                    const button = document.createElement('button');
-                    button.type = 'button';
-                    button.className = 'raised emby-button';
-                    button.textContent = 'Unlink';
-                    button.setAttribute('aria-label', 'Unlink Discord from ' + name);
-                    button.addEventListener('click', () => unlink(account, name));
-                    line.append(' ', button);
+                if (account.Missing) {
+                    const relink = accountButton('Relink', 'Discord ID ' + account.DiscordId, () => {
+                        resetReview();
+                        target.value = '';
+                        discordId.value = account.DiscordId;
+                        linkStatus.textContent = 'Choose the existing Jellyfin account and verify the Discord ID. The ID stays reserved until you confirm.';
+                        linkForm.scrollIntoView({ block: 'center' });
+                        target.focus();
+                    });
+                    relink.disabled = target.disabled;
+                    line.append(' ', relink, ' ', accountButton('Remove link', 'for Discord ID ' + account.DiscordId,
+                        () => removeMissing(account)));
+                } else if (account.Manual) {
+                    line.append(' ', accountButton('Unlink', 'Discord from ' + name, () => unlink(account, name)));
                 }
                 links.append(line);
             }
@@ -239,9 +254,11 @@
                 const preview = await post('Link/Preview', pair, 'json');
                 if (preview.UserId !== target.value || preview.DiscordId !== discordId.value) return;
                 review = preview;
-                find('daPair').textContent = '@' + preview.DiscordUsername + ' (' + preview.DiscordId +
+                find('daPair').textContent = (preview.MissingUserId ? 'This replaces the link to the deleted Jellyfin user. ' : '') +
+                    '@' + preview.DiscordUsername + ' (' + preview.DiscordId +
                     ') will be able to sign in as ' + preview.JellyfinUsername + (preview.IsAdministrator ? ' (Administrator).' : '.');
                 find('daAdminWarning').classList.toggle('hide', !preview.IsAdministrator);
+                find('daConfirm').textContent = preview.MissingUserId ? 'Relink account' : 'Link account';
                 find('daConfirm').disabled = preview.IsAdministrator;
                 find('daVerify').classList.add('hide');
                 find('daReview').classList.remove('hide');
@@ -254,15 +271,25 @@
         find('daConfirm').addEventListener('click', () => {
             if (!review || review.UserId !== target.value || review.DiscordId !== discordId.value ||
                 (review.IsAdministrator && !approval.checked)) return;
-            const { UserId, DiscordId, DiscordUsername, JellyfinUsername } = review;
+            const { UserId, DiscordId, DiscordUsername, JellyfinUsername, MissingUserId } = review;
             const ConfirmAdministrator = approval.checked;
             resetReview();
             run(async () => {
-                await post('Link', { UserId, DiscordId, JellyfinUsername, DiscordUsername, ConfirmAdministrator });
+                await post('Link', { UserId, DiscordId, JellyfinUsername, DiscordUsername, ConfirmAdministrator, MissingUserId });
                 renderAccounts(await get('ConfigurationData'));
                 linkStatus.textContent = 'Linked @' + DiscordUsername + ' to ' + JellyfinUsername + '.';
             }, linkStatus);
         });
+        function removeMissing({ UserId, DiscordId }) {
+            if (!window.confirm('Remove the link for Discord ID ' + DiscordId +
+                '? Their next eligible sign-in may create a new Jellyfin account. To use an existing account, cancel and choose Relink.')) return;
+            run(async () => {
+                await post('RemoveMissing', { UserId, DiscordId });
+                renderAccounts(await get('ConfigurationData'));
+                linkStatus.textContent = 'Removed the missing user’s link for Discord ID ' + DiscordId + '.';
+                linkStatus.scrollIntoView({ block: 'nearest' });
+            }, linkStatus);
+        }
         function unlink({ UserId, DiscordId }, name) {
             if (!window.confirm('Unlink Discord ID ' + DiscordId + ' from ' + name +
                 '? This signs out sessions created through this link. Other sign-in methods stay active.')) return;

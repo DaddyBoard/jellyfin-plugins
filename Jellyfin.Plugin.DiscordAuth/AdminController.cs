@@ -50,7 +50,8 @@ public sealed class AdminController(
 
         var links = store.Read();
         var linked = links.Select(l => l.UserId).ToHashSet();
-        var candidates = users.GetUsers().Where(u => !linked.Contains(u.Id) && DiscordAccounts.CanLink(u))
+        var byId = users.GetUsers().ToDictionary(u => u.Id);
+        var candidates = byId.Values.Where(u => !linked.Contains(u.Id) && DiscordAccounts.CanLink(u))
             .OrderBy(u => u.Username).ToArray();
         return Ok(new
         {
@@ -65,7 +66,8 @@ public sealed class AdminController(
             }),
             Links = links.Select(l => new
             {
-                l.UserId, l.DiscordId, Username = users.GetUserById(l.UserId)?.Username,
+                l.UserId, l.DiscordId, Username = byId.GetValueOrDefault(l.UserId)?.Username,
+                Missing = !byId.ContainsKey(l.UserId),
                 l.Suspended, Manual = l.Manual is not null
             })
         });
@@ -105,7 +107,7 @@ public sealed class AdminController(
         AsAdministrator(async actor =>
         {
             await accounts.LinkAsync(new(request.UserId, request.JellyfinUsername, request.ConfirmAdministrator,
-                request.DiscordId, request.DiscordUsername), token);
+                request.DiscordId, request.DiscordUsername, request.MissingUserId), token);
             logger.LogInformation("Administrator {Actor} added Discord sign-in to Jellyfin user {Target}.", actor, request.UserId);
             return NoContent();
         }, token);
@@ -117,6 +119,16 @@ public sealed class AdminController(
         {
             await accounts.UnlinkAsync(request.UserId, request.DiscordId, token);
             logger.LogInformation("Administrator {Actor} removed Discord sign-in from Jellyfin user {Target}.", actor, request.UserId);
+            return NoContent();
+        }, token);
+
+    [HttpPost("RemoveMissing")]
+    [Consumes("application/json")]
+    public Task<IActionResult> RemoveMissing([FromBody] AccountPair request, CancellationToken token) =>
+        AsAdministrator(async actor =>
+        {
+            await accounts.UnlinkAsync(request.UserId, request.DiscordId, token, missingOnly: true);
+            logger.LogInformation("Administrator {Actor} cleared a Discord link for deleted Jellyfin user {Target}.", actor, request.UserId);
             return NoContent();
         }, token);
 
@@ -164,5 +176,5 @@ public sealed class AdminController(
     public sealed record AccountPair(Guid UserId, string DiscordId);
 
     public sealed record LinkRequest(Guid UserId, string DiscordId, string JellyfinUsername,
-        string DiscordUsername, bool ConfirmAdministrator);
+        string DiscordUsername, bool ConfirmAdministrator, Guid? MissingUserId = null);
 }
