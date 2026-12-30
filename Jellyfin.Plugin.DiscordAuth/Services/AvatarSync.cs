@@ -62,7 +62,7 @@ public sealed partial class DiscordAccounts
             var picture = new Picture(profile.Id, profile.Avatar, profile.Discriminator);
             var local = LocalAvatar(id);
             if (_pending.TryGetValue(id, out var pending) && pending.Picture == picture &&
-                pending.Previous == local && pending.Link == link && ReferenceEquals(pending.Config, config))
+                pending.Previous == local && pending.Link.SameBinding(link) && ReferenceEquals(pending.Config, config))
             {
                 return pending.Done.Task;
             }
@@ -136,7 +136,7 @@ public sealed partial class DiscordAccounts
 
             _pending.Remove(id);
             if (bytes.Length == 0 || token.IsCancellationRequested || !ReferenceEquals(work.Config, settings()) ||
-                !store.Read().Contains(work.Link) || LocalAvatar(id) != work.Previous)
+                !store.Read().Any(work.Link.SameBinding) || LocalAvatar(id) != work.Previous)
             {
                 return;
             }

@@ -31,7 +31,7 @@ public sealed partial class DiscordAccounts(
     IApplicationPaths paths,
     ILogger<DiscordAccounts> logger) : IDisposable
 {
-    private const string ManualDevicePrefix = "DiscordAuth-manual-";
+    private const string LegacyManualDevicePrefix = "DiscordAuth-manual-";
 
     // Order checks and gateway events for the same identity. Unrelated
     // members can call Discord concurrently. Only local changes to users
@@ -46,7 +46,7 @@ public sealed partial class DiscordAccounts(
     }
 
     internal async Task<AuthenticationResult> SignInAsync(
-        PluginConfiguration config, DiscordProfile profile, string remote, CancellationToken token,
+        PluginConfiguration config, DiscordProfile profile, string remote, string deviceId, CancellationToken token,
         SignInTimings? timings = null)
     {
         profile.Validate();
@@ -75,7 +75,7 @@ public sealed partial class DiscordAccounts(
                 if (member is null || target is null)
                 {
                     ForgetAvatar(link.UserId);
-                    await RevokeManualSessionsAsync(link.UserId);
+                    await RevokeManualSessionsAsync(link);
                     throw new LoginDenied("This Discord sign-in is no longer eligible. Check membership and the linked account.");
                 }
 
@@ -86,7 +86,7 @@ public sealed partial class DiscordAccounts(
                 link = await PrepareManagedAsync(link, profile, remote, access, config);
             }
 
-            result = await AuthenticateAsync(config, link, remote);
+            result = await AuthenticateAsync(config, link, remote, deviceId);
             timings?.Mark("jellyfin");
             avatar = QueueAvatar(config, link, profile);
         }
@@ -151,7 +151,7 @@ public sealed partial class DiscordAccounts(
     }
 
     private async Task<AuthenticationResult> AuthenticateAsync(
-        PluginConfiguration config, AccountLink link, string remote)
+        PluginConfiguration config, AccountLink link, string remote, string deviceId)
     {
         EnsureCurrent(config);
         // Jellyfin 12 can fall back to a name lookup if the ID disappears.
@@ -161,24 +161,39 @@ public sealed partial class DiscordAccounts(
             UserId = link.UserId,
             Username = string.Empty,
             RemoteEndPoint = remote,
-            DeviceId = (link.Manual is null ? "" : ManualDevicePrefix) + Guid.NewGuid().ToString("N"),
-            DeviceName = "Discord sign-in",
-            App = "Discord Auth",
-            AppVersion = typeof(Plugin).Assembly.GetName().Version!.ToString()
+            // Jellyfin keys sessions by user, client and device ID. Web
+            // supplies the precise browser name and version after redirect.
+            DeviceId = deviceId,
+            DeviceName = "Web Browser",
+            App = "Jellyfin Web",
+            AppVersion = typeof(ISessionManager).Assembly.GetName().Version!.ToString(3)
         });
-        if (result.User?.Id == link.UserId && !string.IsNullOrEmpty(result.AccessToken) &&
-            !string.IsNullOrEmpty(result.ServerId) && ReferenceEquals(config, settings()) &&
-            (link.Manual is null || ManualUser(link) is not null))
+        try
         {
+            if (result.User?.Id != link.UserId || string.IsNullOrEmpty(result.AccessToken) ||
+                string.IsNullOrEmpty(result.ServerId) || !ReferenceEquals(config, settings()) ||
+                (link.Manual is not null && ManualUser(link) is null))
+            {
+                throw new LoginDenied("Jellyfin could not confirm the linked account.");
+            }
+
+            if (link.Manual is not null)
+            {
+                RememberManualSession(link, deviceId, result.AccessToken);
+            }
+
             return result;
         }
-
-        if (!string.IsNullOrEmpty(result.AccessToken))
+        catch
         {
-            await sessions.Logout(result.AccessToken);
-        }
+            // Never return a token if we could not record how to revoke it.
+            if (!string.IsNullOrEmpty(result.AccessToken))
+            {
+                await sessions.Logout(result.AccessToken);
+            }
 
-        throw new LoginDenied("Jellyfin could not confirm the linked account.");
+            throw;
+        }
     }
 
     internal async Task RefreshAsync(PluginConfiguration config, string discordId, CancellationToken token)
@@ -201,7 +216,7 @@ public sealed partial class DiscordAccounts(
                 if (member is null || ManualUser(link) is null)
                 {
                     ForgetAvatar(link.UserId);
-                    await RevokeManualSessionsAsync(link.UserId);
+                    await RevokeManualSessionsAsync(link);
                 }
 
                 return;
@@ -322,7 +337,7 @@ public sealed partial class DiscordAccounts(
             else
             {
                 // Unlinking must work even if Discord is offline.
-                await RevokeManualSessionsAsync(userId);
+                await RevokeManualSessionsAsync(link);
             }
 
             store.Save(links.Where(l => l != link).ToArray());
@@ -345,12 +360,35 @@ public sealed partial class DiscordAccounts(
         CanLink(user) && user.AuthenticationProviderId == manual.ProviderId &&
         (manual.AdministratorApproved || !user.HasPermission(PermissionKind.IsAdministrator));
 
-    internal async Task RevokeManualSessionsAsync(Guid userId)
+    private void RememberManualSession(AccountLink link, string deviceId, string token)
     {
-        var issued = devices.GetDevices(new DeviceQuery { UserId = userId });
+        // Device.Id is the database key of this particular login. DeviceId
+        // belongs to the browser and can later be reused by another provider.
+        var active = devices.GetDevices(new DeviceQuery { UserId = link.UserId }).Items;
+        var issued = active.SingleOrDefault(d => d.UserId == link.UserId && d.DeviceId == deviceId && d.AccessToken == token);
+        var links = store.Read();
+        var index = Array.FindIndex(links, link.SameBinding);
+        if (issued is not { Id: > 0 } || index < 0)
+        {
+            throw new LoginDenied("Jellyfin could not confirm the Discord session.");
+        }
+
+        // Drop keys for expired and replaced logins on each new sign-in.
+        var previous = links[index].DiscordDeviceKeys;
+        var keys = active.Where(d => d.UserId == link.UserId && (d.Id == issued.Id || previous?.Contains(d.Id) == true))
+            .Select(d => d.Id).ToArray();
+        links[index] = link with { DiscordDeviceKeys = keys };
+        store.Save(links);
+    }
+
+    internal async Task RevokeManualSessionsAsync(AccountLink link)
+    {
+        var issued = devices.GetDevices(new DeviceQuery { UserId = link.UserId });
         foreach (var device in issued.Items)
         {
-            if (device.UserId == userId && device.DeviceId.StartsWith(ManualDevicePrefix, StringComparison.Ordinal))
+            var legacy = device.AppName == "Discord Auth" &&
+                device.DeviceId.StartsWith(LegacyManualDevicePrefix, StringComparison.Ordinal);
+            if (device.UserId == link.UserId && (legacy || link.DiscordDeviceKeys?.Contains(device.Id) == true))
             {
                 await sessions.Logout(device);
             }

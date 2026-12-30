@@ -28,4 +28,4 @@ jobs:
       - name: Test Discord sign-in
         run: |
           dotnet test Jellyfin.Plugin.DiscordAuth.Tests -c Release
-          node --test Jellyfin.Plugin.DiscordAuth.Tests/dashboard.test.mjs
+          node --test Jellyfin.Plugin.DiscordAuth.Tests/*.test.mjs

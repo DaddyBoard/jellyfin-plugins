@@ -13,9 +13,9 @@ internal sealed class ManualSignInChanges(AccountLinks store, DiscordAccounts ac
         // Jellyfin can publish this event during a plugin-managed rename.
         // Read the atomic snapshot without re-entering the account mutation lock.
         var user = eventArgs.Argument;
-        var manual = store.Read().SingleOrDefault(l => l.UserId == user.Id)?.Manual;
-        return manual is not null && !DiscordAccounts.MatchesApproval(user, manual)
-            ? accounts.RevokeManualSessionsAsync(user.Id)
+        var link = store.Read().SingleOrDefault(l => l.UserId == user.Id);
+        return link?.Manual is { } manual && !DiscordAccounts.MatchesApproval(user, manual)
+            ? accounts.RevokeManualSessionsAsync(link)
             : Task.CompletedTask;
     }
 }

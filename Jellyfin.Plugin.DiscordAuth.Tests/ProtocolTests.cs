@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.Json;
 using Jellyfin.Plugin.DiscordAuth.Configuration;
 using Jellyfin.Plugin.DiscordAuth.Services;
+using MediaBrowser.Common.Configuration;
+using MediaBrowser.Model.Serialization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
@@ -19,6 +21,18 @@ public sealed class ProtocolTests
         ClientId = "123", ClientSecret = "fixture", ServerId = "456",
         BotToken = "fixture-bot", ServerUrl = "https://media.invalid/jellyfin/"
     };
+
+    [Fact]
+    public void DashboardAndSettingsUseTheNewNameWhileTheLoaderCanReplaceOldVersions()
+    {
+        var paths = Substitute.For<IApplicationPaths>();
+        paths.PluginsPath.Returns(Path.GetTempPath());
+        var plugin = new Plugin(paths, Substitute.For<IXmlSerializer>());
+        Assert.Equal("Discord Auth", plugin.GetPluginInfo().Name);
+        Assert.Equal("Discord Auth", Assert.Single(plugin.GetPages()).Name);
+        Assert.Equal("Discord Auth (DaddyBoard)", plugin.Name);
+        Assert.Equal("Jellyfin.Plugin.DiscordAuth.xml", plugin.GetPluginInfo().ConfigurationFileName);
+    }
 
     [Fact]
     public void AuthorizationUsesOnlyIdentifyAndTheConfiguredPublicCallback()
@@ -50,9 +64,26 @@ public sealed class ProtocolTests
         controller.Request.Headers.Origin = origin;
         var expected = new string('a', 64);
         controller.Request.Headers.Cookie = "Jellyfin.DiscordAuth.State=" + expected;
-        var input = new DiscordController.OAuthCode("fixture-code", state == "correct" ? expected : state);
+        var input = new DiscordController.OAuthCode("fixture-code", state == "correct" ? expected : state, "browser");
         Assert.IsType<BadRequestObjectResult>(await controller.Exchange(input, default));
         await api.DidNotReceive().IdentifyAsync(Arg.Any<PluginConfiguration>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task InvalidBrowserIdentityIsRejectedBeforeContactingDiscord()
+    {
+        var api = Substitute.For<IDiscordApi>();
+        var state = new string('x', 64);
+        foreach (var id in new[] { string.Empty, " ", "a\r\nb", new string('x', 257) })
+        {
+            var controller = Controller(api);
+            controller.Request.Headers.Origin = "https://media.invalid";
+            controller.Request.Headers.Cookie = "Jellyfin.DiscordAuth.State=" + state;
+            var result = await controller.Exchange(new("fixture", state, id), default);
+            Assert.IsType<BadRequestObjectResult>(result);
+        }
+
+        Assert.Empty(api.ReceivedCalls());
     }
 
     [Fact]

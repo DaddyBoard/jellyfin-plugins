@@ -97,7 +97,7 @@ jobs:
         if: matrix.plugin.slug == 'DiscordAuth'
         run: |
           dotnet test Jellyfin.Plugin.DiscordAuth.Tests -c Release
-          node --test Jellyfin.Plugin.DiscordAuth.Tests/dashboard.test.mjs
+          node --test Jellyfin.Plugin.DiscordAuth.Tests/*.test.mjs
 
       - name: Publish plugin
         env:
@@ -114,23 +114,34 @@ jobs:
       - name: Package zip
         env:
           PLUGIN_SLUG: ${{ matrix.plugin.slug }}
+          PLUGIN_METADATA: ${{ toJson(matrix.plugin) }}
           VERSION: ${{ steps.version.outputs.value }}
         run: |
           python3 - <<'PY'
           import os
           import zipfile
           import hashlib
+          import json
           from pathlib import Path
           plugin_slug = os.environ["PLUGIN_SLUG"]
+          plugin = json.loads(os.environ["PLUGIN_METADATA"])
           version = os.environ["VERSION"]
           zip_name = f"{plugin_slug}_{version}.zip"
           with zipfile.ZipFile(zip_name, "w", zipfile.ZIP_DEFLATED) as archive:
-              for path in Path("publish").glob("*.dll"):
-                  archive.write(path, path.name)
+              for pattern in ("*.dll", "*.png"):
+                  for path in Path("publish").glob(pattern):
+                      archive.write(path, path.name)
               for name in ("LICENSE", "THIRD-PARTY-NOTICES.txt"):
                   notice = Path("publish") / name
                   if notice.is_file():
                       archive.write(notice, name)
+              # Jellyfin uses this local name to identify old versions during startup.
+              # The public catalogue and the running plugin can use a new display name.
+              if plugin.get("loaderName"):
+                  archive.writestr("meta.json", json.dumps({
+                      "name": plugin["loaderName"], "guid": plugin["guid"],
+                      "version": version, "targetAbi": plugin["targetAbi"]
+                  }))
           checksum = hashlib.md5(Path(zip_name).read_bytes()).hexdigest()
           print(f"Created {zip_name}")
           print(f"Checksum: {checksum}")

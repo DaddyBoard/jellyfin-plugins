@@ -1,15 +1,21 @@
-# Discord Auth (DaddyBoard)
+# Discord Auth
 
 Jellyfin Web sign-in for members of one Discord server. Requires Jellyfin 12.4, .NET 10 and a Discord application with a bot. The plugin uses the [Discord user ID](https://docs.discord.com/developers/resources/user#user-object) to identify the account. Discord-managed accounts follow the Discord username. Existing accounts linked by an administrator keep their Jellyfin name. Display names, nicknames and email addresses play no part.
 
 This is a compatible downstream implementation of [EvanTrow’s Discord Authentication v1.2.0.0](https://github.com/EvanTrow/Jellyfin-Discord-Auth/tree/7ec2754dbb4047e713984463ec8b9e4dcc96f18a). The upstream snapshot is kept separately on the [upstream reference branch](https://github.com/DaddyBoard/jellyfin-plugins/tree/upstream/discord-auth-1.2.0.0). The catalogue package builds from this directory and has a separate plugin ID, assembly, provider and account store.
+
+## Upgrading to 1.0.0.8
+
+Update **Discord Auth** in Jellyfin and restart the server. Existing settings and account links carry over. Jellyfin may show the old name while the update awaits a restart. The package retains the original internal name so Jellyfin 12.4 can replace the previous version on startup.
+
+If a browser still shows two active sessions for one Discord login, sign out of Jellyfin in that browser and sign back in with Discord once. New logins use Jellyfin Web's existing device ID. Each browser has its own session and remote controls.
 
 ## Link an existing account
 
 Available in **1.0.0.1** and later. Update the plugin and restart Jellyfin. Existing links carry over. A signed-in Jellyfin administrator can set up Discord as an additional sign-in method for an existing account, including their own. Members only need to click **Sign in with Discord**.
 
 1. Save your Discord application and server settings first. Keep your regular admin session open.
-2. Open **Dashboard → Plugins → Discord Auth (DaddyBoard) → Link an existing account**. Choose the active Jellyfin account from the dropdown. Disabled and already linked accounts are omitted.
+2. Open **Dashboard → Plugins → Discord Auth → Link an existing account**. Choose the active Jellyfin account from the dropdown. Disabled and already linked accounts are omitted.
 3. In Discord, enable **Developer Mode** and use **Copy User ID** on the member's profile. Check the numeric ID independently with the owner. Paste it into **Discord user ID** and choose **Verify Discord ID**.
 4. Check the returned Discord username, ID and Jellyfin account. For an administrator, tick the confirmation only if this Discord account should have **full Jellyfin administrator access**. Select **Link account**.
 5. Test **Sign in with Discord** in a private window. The existing account keeps its username, password, authentication provider, permissions and history. No Discord administrator role is required. Membership checks still apply.
@@ -62,7 +68,7 @@ Installing the plugin does not invalidate sessions issued by older plugins. If a
 
 ## Install and configure
 
-1. In **Dashboard → Plugins → Repositories**, add [DaddyBoard’s catalogue](https://raw.githubusercontent.com/DaddyBoard/jellyfin-plugins/main/manifest.json). Install **Discord Auth (DaddyBoard)** and restart Jellyfin.
+1. In **Dashboard → Plugins → Repositories**, add [DaddyBoard’s catalogue](https://raw.githubusercontent.com/DaddyBoard/jellyfin-plugins/main/manifest.json). Install **Discord Auth** and restart Jellyfin.
 2. In the [Discord developer portal](https://discord.com/developers/applications), register the exact callback. For example, use `https://media.example.org/DiscordAuth/Callback` for a Jellyfin server at `https://media.example.org`. Include any base path. The OAuth scope is `identify`.
 3. Add the application's bot to the intended Discord server and enable **Server Members Intent** for live membership events. **Manage Roles** is only needed for automatic assignments. Place the bot above the roles it should grant.
 4. In the plugin settings, enter the public HTTPS Jellyfin URL, application ID, client secret, server ID and bot token. Save once to load roles. Leave the administrator role empty unless you intend to grant full Jellyfin administration to its members.
@@ -74,7 +80,7 @@ Installing the plugin does not invalidate sessions issued by older plugins. If a
 - A successful sign-in requires a fresh membership check, completed membership screening and at least one role beyond `@everyone`. A missing configuration or unavailable membership check blocks sign-in.
 - The first login creates a Discord-only account if registration is open and the username is free. An existing name never authorizes linking, even if the original account was deleted and a replacement uses its name.
 - Loss of membership or all eligible roles suspends a Discord-managed account and revokes its sessions. On a manually linked account, the plugin only ends sessions issued through that link. It never synchronizes Discord permissions onto the existing Jellyfin account. Verified rejoining can lift a suspension made by this plugin. Manually disabled accounts stay disabled. Live updates require a working gateway connection.
-- Back up `plugins/configurations/Jellyfin.Plugin.DiscordAuth.links.json` with the Jellyfin database. It holds the one-to-one ID pairs and suspension flags. Missing user records, changed providers, invalid files and duplicate IDs block sign-in. Use **Linked accounts** to recover a missing user's link. The plugin never automatically reassigns a deleted account.
+- Back up `plugins/configurations/Jellyfin.Plugin.DiscordAuth.links.json` with the Jellyfin database. It holds the one-to-one ID pairs, suspension flags and Jellyfin database keys for Discord logins on manually linked accounts. These keys let the plugin revoke a Discord login independently of a later password or SSO login from the same browser. The file contains no access tokens. Missing user records, changed providers, invalid files and duplicate IDs block sign-in. Use **Linked accounts** to recover a missing user's link. The plugin never automatically reassigns a deleted account.
 - The plugin authenticates Jellyfin Web. Other clients can use Jellyfin Quick Connect if enabled.
 
 ## Build and test
@@ -83,7 +89,8 @@ From the repository root with the .NET 10 SDK, run
 
 ```sh
 dotnet test Jellyfin.Plugin.DiscordAuth.Tests -c Release
+node --test Jellyfin.Plugin.DiscordAuth.Tests/*.test.mjs
 dotnet publish Jellyfin.Plugin.DiscordAuth -c Release -o artifacts/discord
 ```
 
-The tests use synthetic identities and require no Discord credentials. The release workflow runs them before packaging the plugin and its Discord.Net dependencies.
+The tests use synthetic identities and require no Discord credentials. The dashboard test runs in Chrome. Set `CHROME_BIN` to use a different Chromium executable. The release workflow runs the tests before packaging the plugin and its Discord.Net dependencies.

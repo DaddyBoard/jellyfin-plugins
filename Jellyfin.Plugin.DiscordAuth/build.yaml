@@ -1,7 +1,9 @@
 ---
-name: "Discord Auth (DaddyBoard)"
+name: "Discord Auth"
+# Jellyfin deduplicates installed versions by the original name before loading.
+loaderName: "Discord Auth (DaddyBoard)"
 guid: "c0154983-fcf6-4010-b739-d5bea67b5732"
-version: "1.0.0.7"
+version: "1.0.0.8"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Discord sign-in with server membership checks and ID-based account links."
@@ -12,9 +14,11 @@ description: >
   server leave events. Remove other DiscordAuth plugins before installing.
 category: "Authentication"
 owner: "DaddyBoard"
+imageUrl: "https://raw.githubusercontent.com/DaddyBoard/jellyfin-plugins/main/Jellyfin.Plugin.DiscordAuth/discord-sso.png"
 artifacts:
 - "Jellyfin.Plugin.DiscordAuth.dll"
 - "Discord.Net.Core.dll"
 - "Discord.Net.Dave.dll"
 - "Discord.Net.Rest.dll"
 - "Discord.Net.WebSocket.dll"
+- "discord-sso.png"

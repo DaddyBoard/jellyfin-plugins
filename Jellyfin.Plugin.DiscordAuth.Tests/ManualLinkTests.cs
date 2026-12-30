@@ -36,7 +36,7 @@ public sealed partial class AccountTests
         _settings.PauseNewAccounts = true;
         await Link(local);
         await Refresh();
-        var login = await _accounts.SignInAsync(_settings, new(DiscordId, "member", "avatar"), "127.0.0.1", default);
+        var login = await _accounts.SignInAsync(_settings, new(DiscordId, "member", "avatar"), "127.0.0.1", BrowserId, default);
         Assert.Equal(local.Id, login.User.Id);
         Assert.False(local.HasPermission(PermissionKind.IsAdministrator));
         Assert.False(local.HasPermission(PermissionKind.EnableAllFolders));
@@ -141,11 +141,13 @@ public sealed partial class AccountTests
         var request = Assert.Single(_sessions.ReceivedCalls(),
             call => call.GetMethodInfo().Name == nameof(ISessionManager.AuthenticateDirect))
             .GetArguments().OfType<AuthenticationRequest>().Single();
-        var discord = new Device(user.Id, request.App, request.AppVersion, request.DeviceName, request.DeviceId);
+        var discord = Assert.Single(_logins);
+        Assert.Equal("Jellyfin Web", request.App);
+        Assert.Equal(BrowserId, request.DeviceId);
         var pocket = new Device(user.Id, "PocketID", "1", "Discord sign-in", "pocket-device");
         var differentUser = new Device(Guid.NewGuid(), request.App, request.AppVersion, request.DeviceName, request.DeviceId);
         _devices.GetDevices(Arg.Is<DeviceQuery>(q => q.UserId == user.Id))
-            .Returns(new QueryResult<Device>([discord, pocket, differentUser]));
+            .Returns(_ => new QueryResult<Device>([.. _logins, pocket, differentUser]));
         if (unlink)
         {
             _api.ClearReceivedCalls();

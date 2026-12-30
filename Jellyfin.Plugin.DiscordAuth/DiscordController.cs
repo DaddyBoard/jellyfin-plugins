@@ -87,6 +87,12 @@ public sealed class DiscordController(
                 return BadRequest("Discord sign-in expired. Start again from Jellyfin.");
             }
 
+            if (input.DeviceId is not { Length: > 0 and <= 256 } ||
+                input.DeviceId.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '+' or '=' or '.' or '/' or '-')))
+            {
+                return BadRequest("Invalid Jellyfin Web device ID. Reload Jellyfin and try again.");
+            }
+
             Response.Cookies.Delete(StateCookie, new CookieOptions
             {
                 Path = callback.AbsolutePath[..^"Callback".Length],
@@ -95,7 +101,8 @@ public sealed class DiscordController(
             var timings = new SignInTimings();
             var identity = await discord.IdentifyAsync(config, input.Code, token);
             timings.Mark("oauth");
-            var result = await accounts.SignInAsync(config, identity, HttpContext.GetNormalizedRemoteIP().ToString(), token, timings);
+            var result = await accounts.SignInAsync(config, identity, HttpContext.GetNormalizedRemoteIP().ToString(),
+                input.DeviceId, token, timings);
             var report = timings.ToString();
             Response.Headers["Server-Timing"] = report;
             if (timings.Elapsed >= 1000)
@@ -128,5 +135,5 @@ public sealed class DiscordController(
     private FileStreamResult Resource(string fileName, string contentType) =>
         File(typeof(Plugin).Assembly.GetManifestResourceStream($"Jellyfin.Plugin.DiscordAuth.Web.{fileName}")!, contentType);
 
-    public sealed record OAuthCode(string Code, string State);
+    public sealed record OAuthCode(string Code, string State, string DeviceId);
 }

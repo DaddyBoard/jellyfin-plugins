@@ -1,3 +1,9 @@
+Discord symbol
+https://discord.com/branding
+
+The Discord symbol in the plugin thumbnail belongs to Discord Inc.
+Discord Auth is an independent community plugin.
+
 Discord.Net (Core, Dave, Rest and WebSocket)
 https://github.com/discord-net/Discord.Net
 

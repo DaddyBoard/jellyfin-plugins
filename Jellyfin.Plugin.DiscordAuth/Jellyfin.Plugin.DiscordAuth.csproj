@@ -15,6 +15,7 @@
     <EmbeddedResource Include="Configuration/*.html;Web/*.html;Web/*.js" />
     <None Include="../LICENSE" Link="LICENSE" CopyToPublishDirectory="PreserveNewest" />
     <None Update="THIRD-PARTY-NOTICES.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="discord-sso.png" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="Jellyfin.Plugin.DiscordAuth.Tests" />
   </ItemGroup>
 </Project>

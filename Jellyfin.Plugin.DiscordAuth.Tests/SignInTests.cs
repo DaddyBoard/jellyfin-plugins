@@ -85,7 +85,7 @@ public sealed partial class AccountTests
         var timings = new SignInTimings();
         try
         {
-            var signIn = _accounts.SignInAsync(_settings, profile, "127.0.0.1", default, timings);
+            var signIn = _accounts.SignInAsync(_settings, profile, "127.0.0.1", BrowserId, default, timings);
             Assert.Equal(user.Id, (await signIn.WaitAsync(Timeout)).User.Id);
             Assert.False(pending.Task.IsCompleted);
             Assert.Contains("membership;dur=", timings.ToString(), StringComparison.Ordinal);
@@ -108,7 +108,7 @@ public sealed partial class AccountTests
         Member(null);
         await Refresh();
         Member(new(new(DiscordId, "member"), ["333"]));
-        var result = await _accounts.SignInAsync(_settings, new(DiscordId, "member", "new"), "127.0.0.1", default);
+        var result = await _accounts.SignInAsync(_settings, new(DiscordId, "member", "new"), "127.0.0.1", BrowserId, default);
         Assert.Equal(id, result.User.Id);
         Assert.Equal("new", await File.ReadAllTextAsync(_db[id].ProfileImage!.Path));
     }

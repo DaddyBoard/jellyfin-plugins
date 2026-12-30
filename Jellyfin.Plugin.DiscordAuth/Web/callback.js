@@ -11,11 +11,20 @@
     }
 
     try {
+        // Jellyfin Web 12.4 uses this key for its HTTP requests. The
+        // WebSocket gets its device ID from the login that issued the token.
+        // A direct /DiscordAuth/Login link may run before Web's first visit.
+        let deviceId = localStorage.getItem('_deviceId2');
+        if (!deviceId) {
+            deviceId = crypto.randomUUID();
+            localStorage.setItem('_deviceId2', deviceId);
+        }
+
         const response = await fetch('Exchange', {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code, state })
+            body: JSON.stringify({ code, state, deviceId })
         });
         if (!response.ok) {
             const type = response.headers.get('Content-Type') || '';

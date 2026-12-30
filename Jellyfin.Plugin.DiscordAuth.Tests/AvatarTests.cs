@@ -45,7 +45,7 @@ public sealed partial class AccountTests
         Assert.Equal("original", await File.ReadAllTextAsync(upload.Path));
 
         var oauth = new DiscordProfile(DiscordId, "member", "current");
-        async Task SignIn() => Assert.Equal(user.Id, (await _accounts.SignInAsync(_settings, oauth, "127.0.0.1", default)).User.Id);
+        async Task SignIn() => Assert.Equal(user.Id, (await _accounts.SignInAsync(_settings, oauth, "127.0.0.1", BrowserId, default)).User.Id);
         await SignIn();
         var second = user.ProfileImage!;
         Assert.Equal("current", await File.ReadAllTextAsync(second.Path));
@@ -101,11 +101,11 @@ public sealed partial class AccountTests
         Assert.Equal("default", await File.ReadAllTextAsync(previous.Path));
         var changed = new DiscordProfile(DiscordId, "member", "different");
         _images.GetImageDimensions(Arg.Any<string>()).Returns(default(ImageDimensions));
-        Assert.Equal(user.Id, (await _accounts.SignInAsync(_settings, changed, "127.0.0.1", default)).User.Id);
+        Assert.Equal(user.Id, (await _accounts.SignInAsync(_settings, changed, "127.0.0.1", BrowserId, default)).User.Id);
         Assert.Same(previous, user.ProfileImage);
         _images.GetImageDimensions(Arg.Any<string>()).Returns(new ImageDimensions(48, 48));
         _users.UpdateUserAsync(user).Returns(Task.FromException(new IOException()));
-        Assert.Equal(user.Id, (await _accounts.SignInAsync(_settings, changed, "127.0.0.1", default)).User.Id);
+        Assert.Equal(user.Id, (await _accounts.SignInAsync(_settings, changed, "127.0.0.1", BrowserId, default)).User.Id);
         Assert.Same(previous, user.ProfileImage);
         Assert.Equal("default", await File.ReadAllTextAsync(previous.Path));
         Assert.Single(Directory.GetFiles(Path.GetDirectoryName(previous.Path)!));
@@ -126,8 +126,8 @@ public sealed partial class AccountTests
         });
 
         await Assert.ThrowsAsync<LoginDenied>(() => _accounts.SignInAsync(
-            _settings, new(DiscordId, "member", "changed"), "127.0.0.1", default));
-        await _sessions.Received(1).Logout("fixture");
+            _settings, new(DiscordId, "member", "changed"), "127.0.0.1", BrowserId, default));
+        await _sessions.Received(1).Logout(Assert.Single(_logins).AccessToken);
         Assert.Equal("Local", user.AuthenticationProviderId);
         Assert.Same(picture, user.ProfileImage);
     }

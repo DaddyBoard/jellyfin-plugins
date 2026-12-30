@@ -42,8 +42,10 @@ public sealed partial class AccountTests
         Assert.Equal("Friend", existing.Username);
         Assert.Equal("PocketID", existing.AuthenticationProviderId);
         Assert.Equal(2, _links.Read().Length);
+        var saved = _links.Read().Single(l => l.DiscordId == DiscordId);
         Assert.Equal(new AccountLink(DiscordId, existing.Id, Manual: new("PocketID", false)),
-            _links.Read().Single(l => l.DiscordId == DiscordId));
+            saved with { DiscordDeviceKeys = null });
+        Assert.Equal(_logins.Single(d => d.UserId == existing.Id).Id, Assert.Single(saved.DiscordDeviceKeys!));
         Assert.Equal(other.User.Id, (await Login("other", "987")).User.Id);
     }
 

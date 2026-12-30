@@ -56,6 +56,8 @@ def main():
             "description": metadata.get("description", ""),
             "category": metadata.get("category", "General"),
             "owner": metadata.get("owner", ""),
+            "imageUrl": metadata.get("imageUrl"),
+            "loaderName": metadata.get("loaderName"),
             "targetAbi": metadata.get("targetAbi", "12.0.0.0"),
         })
     

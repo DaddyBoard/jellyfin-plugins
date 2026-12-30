@@ -50,6 +50,11 @@ def main():
             "versions": []
         }
         manifest.append(plugin_entry)
+
+    # A new display name or thumbnail belongs to the existing plugin GUID.
+    plugin_entry["name"] = plugin_name
+    if plugin_metadata.get("imageUrl"):
+        plugin_entry["imageUrl"] = plugin_metadata["imageUrl"]
     
     versions = [item for item in (plugin_entry.get("versions") or []) if item.get("version") != version]
     versions.insert(0, version_entry)

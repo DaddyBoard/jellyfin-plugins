@@ -27,6 +27,7 @@ namespace Jellyfin.Plugin.DiscordAuth.Tests;
 public sealed partial class AccountTests : IAsyncLifetime, IDisposable
 {
     private const string DiscordId = "1234567890123456789";
+    private const string BrowserId = "browser-example+/1";
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory();
     private readonly IUserManager _users = Substitute.For<IUserManager>();
     private readonly ISessionManager _sessions = Substitute.For<ISessionManager>();
@@ -35,6 +36,8 @@ public sealed partial class AccountTests : IAsyncLifetime, IDisposable
     private readonly IImageProcessor _images = Substitute.For<IImageProcessor>();
     private readonly IDiscordApi _api = Substitute.For<IDiscordApi>();
     private readonly Dictionary<Guid, User> _db = [];
+    private readonly List<Device> _logins = [];
+    private int _nextDeviceKey;
     private readonly AccountLinks _links;
     private readonly DiscordAccounts _accounts;
     private readonly AvatarWorker _worker;
@@ -50,7 +53,8 @@ public sealed partial class AccountTests : IAsyncLifetime, IDisposable
         paths.PluginConfigurationsPath.Returns(_folder.FullName);
         paths.DataPath.Returns(_folder.FullName);
         _links = new AccountLinks(paths);
-        _devices.GetDevices(Arg.Any<DeviceQuery>()).Returns(new QueryResult<Device>());
+        _devices.GetDevices(Arg.Any<DeviceQuery>()).Returns(c => new QueryResult<Device>(
+            _logins.Where(d => d.UserId == c.Arg<DeviceQuery>().UserId).ToList()));
         _accounts = new DiscordAccounts(() => _settings, _api, _links, _users, _sessions, _devices, _library,
             new TestCrypto(), Substitute.For<INetworkManager>(), _images,
             paths, NullLogger<DiscordAccounts>.Instance);
@@ -76,14 +80,26 @@ public sealed partial class AccountTests : IAsyncLifetime, IDisposable
             var request = c.Arg<AuthenticationRequest>();
             Assert.True(string.IsNullOrEmpty(request.Username));
             var user = _db[request.UserId];
+            var issued = IssueDevice(user.Id, request.App, request.DeviceId);
             return new AuthenticationResult
             {
                 User = new UserDto { Id = user.Id, Name = user.Username },
-                AccessToken = "fixture", ServerId = "test"
+                AccessToken = issued.AccessToken, ServerId = "test"
             };
         });
         _api.MemberAsync(_settings, Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(c => new GuildMember(new DiscordProfile(c.Arg<string>(), "member"), ["333"]));
+    }
+
+    private Device IssueDevice(Guid userId, string app, string deviceId)
+    {
+        // Jellyfin replaces a previous login for this user and browser.
+        // The database assigns a fresh integer key even for the same browser.
+        _logins.RemoveAll(d => d.UserId == userId && d.DeviceId == deviceId);
+        var device = new Device(userId, app, "12.4.0", "Chrome", deviceId);
+        typeof(Device).GetProperty(nameof(Device.Id))!.SetValue(device, ++_nextDeviceKey);
+        _logins.Add(device);
+        return device;
     }
 
     private User AddUser(string name, string provider)
@@ -96,7 +112,7 @@ public sealed partial class AccountTests : IAsyncLifetime, IDisposable
     }
 
     private Task<AuthenticationResult> Login(string handle = "real.name_1", string id = DiscordId) =>
-        _accounts.SignInAsync(_settings, new DiscordProfile(id, handle), "127.0.0.1", CancellationToken.None);
+        _accounts.SignInAsync(_settings, new DiscordProfile(id, handle), "127.0.0.1", BrowserId, CancellationToken.None);
 
     private Task Refresh() => _accounts.RefreshAsync(_settings, DiscordId, CancellationToken.None);
 
@@ -134,7 +150,7 @@ public sealed partial class AccountTests : IAsyncLifetime, IDisposable
         var profile = JsonSerializer.Deserialize<DiscordProfile>(
             """{"id":"1234567890123456789","username":"real.name_1","global_name":"Administrator","nick":"../../admin"}""",
             JsonSerializerOptions.Web)!;
-        var initial = await _accounts.SignInAsync(_settings, profile, "127.0.0.1", default);
+        var initial = await _accounts.SignInAsync(_settings, profile, "127.0.0.1", BrowserId, default);
         Assert.NotEqual(local.Id, initial.User.Id);
         Assert.Equal("real.name_1", initial.User.Name);
         var renamed = await Login("updated");
