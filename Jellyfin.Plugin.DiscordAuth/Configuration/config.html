@@ -49,7 +49,7 @@
                 </label>
                 <p>Otherwise assign a Discord role to each library. With no assignments, roles match library names exactly. Automatic assignment grants a role to every new member and requires Manage Roles.</p>
                 <div id="daLibraries"></div>
-                <button is="emby-button" class="raised button-submit block" type="submit">Save settings</button>
+                <button is="emby-button" id="daSave" class="raised button-submit block" type="submit" disabled>Save settings</button>
             </form>
             <h2>Link an existing account</h2>
             <p>Add Discord as another way to sign in. The account keeps its name, login provider, avatar, history and Jellyfin permissions. Discord library and administrator roles will not change them.</p>
@@ -57,7 +57,9 @@
             <form id="daLink" autocomplete="off">
                 <div class="selectContainer">
                     <label class="inputLabel" for="daTarget">Jellyfin account</label>
-                    <select is="emby-select" id="daTarget" required></select>
+                    <select is="emby-select" id="daTarget" required disabled>
+                        <option value="">Loading accounts…</option>
+                    </select>
                 </div>
                 <div class="inputContainer">
                     <label class="inputLabel" for="daDiscordId">Discord user ID</label>
@@ -94,6 +96,7 @@
         const root = document.currentScript?.closest('#discordAuthSettings') || document.querySelector('#discordAuthSettings');
         const find = id => root.querySelector('#' + id);
         const form = find('daSettings');
+        const save = find('daSave');
         const migration = find('daMigration');
         const linkForm = find('daLink');
         const target = find('daTarget');
@@ -119,6 +122,7 @@
             select.value = selected || '';
         }
         function show(config) {
+            save.disabled = true;
             for (const key of fields) form.elements[key].value = config[key] || '';
             form.elements.AllLibraries.checked = !!config.AllLibraries;
             form.elements.PauseNewAccounts.checked = !!config.PauseNewAccounts;
@@ -130,8 +134,10 @@
                 row.className = 'inputContainer';
                 const label = document.createElement('label');
                 label.textContent = library.Name;
-                const select = document.createElement('select', { is: 'emby-select' });
-                select.className = 'emby-select';
+                // Jellyfin Web's custom element shim expects a string as the
+                // second argument. A native select works in both web clients.
+                const select = document.createElement('select');
+                select.className = 'emby-select emby-select-withcolor';
                 roles(select, old?.RoleId, 'No role assigned');
                 label.append(select);
                 const auto = document.createElement('input');
@@ -143,6 +149,7 @@
                 find('daLibraries').append(row);
                 return () => ({ LibraryId: library.ItemId, RoleId: select.value, UseDefaultAssign: auto.checked });
             });
+            save.disabled = false;
         }
         async function run(task, output = status) {
             Dashboard.showLoadingMsg();
@@ -173,6 +180,7 @@
             for (const u of data.LinkableUsers) {
                 target.add(new Option(u.Username + (u.IsAdministrator ? ' (Administrator)' : ''), u.Id));
             }
+            target.disabled = !data.LinkableUsers.length;
             linkForm.classList.toggle('hide', !data.LinkableUsers.length);
             find('daNoCandidates').classList.toggle('hide', !!data.LinkableUsers.length);
             const links = find('daLinks');
@@ -199,11 +207,26 @@
             for (const u of data.LegacyUsers) find('daPrevious').add(new Option(u.Username + ' · ' + u.Id, u.Id));
         }
         async function load() {
-            info = await get('ConfigurationData');
-            show(await ApiClient.getPluginConfiguration(pluginId));
-            status.textContent = info.Connected ? 'Discord server connected.' : 'Save valid server and bot settings to load Discord roles.';
-            find('daImport').classList.toggle('hide', !info.CanImport);
-            renderAccounts(info);
+            save.disabled = true;
+            target.disabled = true;
+            resetReview();
+            try {
+                info = await get('ConfigurationData');
+                renderAccounts(info);
+            } catch {
+                target.replaceChildren(new Option('Accounts unavailable', ''));
+                status.textContent = 'Could not load Jellyfin accounts. Reopen the plugin settings with an administrator session.';
+                return false;
+            }
+            try {
+                show(await ApiClient.getPluginConfiguration(pluginId));
+                status.textContent = info.Connected ? 'Discord server connected.' : 'Save valid server and bot settings to load Discord roles.';
+                find('daImport').classList.toggle('hide', !info.CanImport);
+                return true;
+            } catch {
+                status.textContent = 'Could not load plugin settings. Saving is disabled to protect your library mappings. Account linking is still available.';
+                return false;
+            }
         }
         root.addEventListener('pageshow', () => run(load));
         target.addEventListener('change', resetReview);
@@ -255,6 +278,7 @@
         }));
         form.addEventListener('submit', event => {
             event.preventDefault();
+            if (save.disabled) return;
             run(async () => {
                 const config = await ApiClient.getPluginConfiguration(pluginId);
                 for (const key of fields) config[key] = form.elements[key].value.trim();
@@ -268,8 +292,7 @@
                     return;
                 }
                 await ApiClient.updatePluginConfiguration(pluginId, config);
-                await load();
-                Dashboard.alert('Settings saved. ' + status.textContent);
+                if (await load()) Dashboard.alert('Settings saved. ' + status.textContent);
             });
         });
         migration.addEventListener('submit', event => {
