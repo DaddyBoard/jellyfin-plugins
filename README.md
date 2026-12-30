@@ -98,7 +98,9 @@ dotnet publish Jellyfin.Plugin.MoreTabs/Jellyfin.Plugin.MoreTabs.csproj -c Relea
 dotnet publish Jellyfin.Plugin.SonarrPlaceholder/Jellyfin.Plugin.SonarrPlaceholder.csproj -c Release
 ```
 
-### Test Discord Auth
+Copy the `.dll` files into `/config/plugins/[PluginName]_[Version]/`.
+
+## Test Discord Auth
 
 Run the service suite and the dashboard regression test from the repository root. The dashboard test uses Node.js and headless Chrome with synthetic accounts, libraries and role mappings. Set `CHROME_BIN` to your Chromium executable if it is installed under a different name than `google-chrome`.
 
@@ -106,5 +108,3 @@ Run the service suite and the dashboard regression test from the repository root
 dotnet test Jellyfin.Plugin.DiscordAuth.Tests -c Release
 node --test Jellyfin.Plugin.DiscordAuth.Tests/dashboard.test.mjs
 ```
-
-Copy the `.dll` files into `/config/plugins/[PluginName]_[Version]/`.

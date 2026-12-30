@@ -18,6 +18,10 @@ Only one Discord ID can be paired with each Jellyfin account. **Linked accounts 
 
 **New members** get a Discord-managed account automatically when they are eligible, their username is free and **Pause new account creation** is off. A matching name alone cannot grant access. For an existing account, add the mapping before the first Discord sign-in to avoid creating a separate account. You can add links while registration is paused.
 
+### Empty Jellyfin account dropdown
+
+On servers with media libraries, versions 1.0.0.1 and 1.0.0.2 could stop loading the dashboard before showing any accounts. Update to **1.0.0.3** or later, restart Jellyfin and hard-refresh the web client. Verify any saved library roles before saving settings. If a single account is missing, check **Linked accounts** and confirm the user is enabled in **Dashboard → Users**.
+
 ## Moving from Discord Authentication
 
 1. Keep a working local administrator session. Back up Jellyfin, including the original `plugins/configurations/JellyfinDiscordAuth.xml`. Treat this file as a secret.
