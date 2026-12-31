@@ -148,6 +148,14 @@
     "category": "Authentication",
     "versions": [
       {
+        "checksum": "422f3f97846e9109a93e2991d5975272",
+        "changelog": "Fix blank dashboard widgets after Discord sign-in\n\nJellyfin Web 12.4 can save empty results when dashboard requests overlap sign-out. Start each successful Discord login with fresh query results and a full user profile, keeping browser preferences and the existing device ID. After updating and restarting Jellyfin, sign in with Discord again.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/DaddyBoard/jellyfin-plugins/releases/download/DiscordAuth-v1.0.0.9/DiscordAuth_1.0.0.9.zip",
+        "timestamp": "2026-12-31T00:10:06Z",
+        "version": "1.0.0.9"
+      },
+      {
         "checksum": "8871a63c1b246ca28abfc6f3b8bd03e2",
         "changelog": "Use one Jellyfin Web session per Discord login\n\nThe dashboard and catalogue now show Discord Auth with a new SSO thumbnail. Keep the original loader identity so Jellyfin can upgrade in place. Track Discord-issued logins separately from other sign-in methods for unlink and membership changes.\n\nUpdate and restart Jellyfin. For browsers already signed in with Discord, sign out and back in once to clear the duplicate session cards. No relinking is required.",
         "targetAbi": "12.4.0.0",
