@@ -1,5 +1,47 @@
 (async function finishDiscordLogin() {
     'use strict';
+
+    // Jellyfin Web 12.4 persists query results across page loads. Requests
+    // racing logout can leave fresh null results after a 401. These keys
+    // are shared across users, so start each new login with a fresh cache.
+    function resetWebQueries() {
+        return new Promise(resolve => {
+            let open;
+            try {
+                open = indexedDB.open('keyval-store');
+            } catch {
+                // Private browsing or a storage policy can disable IndexedDB.
+                resolve();
+                return;
+            }
+
+            // A blocked database must not strand a completed Discord login.
+            const timer = setTimeout(finish, 1000);
+            function finish() {
+                clearTimeout(timer);
+                open.onsuccess = () => open.result.close();
+                resolve();
+            }
+
+            // On a first visit, let Jellyfin create its own database schema.
+            open.onupgradeneeded = () => open.transaction.abort();
+            open.onerror = open.onblocked = finish;
+            open.onsuccess = () => {
+                const db = open.result;
+                try {
+                    const tx = db.transaction('keyval', 'readwrite');
+                    tx.oncomplete = tx.onabort = finish;
+                    tx.objectStore('keyval').delete('jellyfin-query-cache');
+                } catch {
+                    // The client may use a different storage layout.
+                    finish();
+                } finally {
+                    db.close();
+                }
+            };
+        });
+    }
+
     const query = new URLSearchParams(location.search);
     const code = query.get('code');
     const state = query.get('state');
@@ -37,6 +79,7 @@
 
         const { AccessToken, UserId, ServerId } = await response.json();
         if (!AccessToken || !UserId || !ServerId) throw new Error();
+        await resetWebQueries();
         const address = new URL('../', location.href).href.replace(/\/$/, '');
         const credentials = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}');
         const servers = credentials.Servers || [];
@@ -49,8 +92,8 @@
         });
         credentials.Servers = [current, ...servers.filter(s => s.Id !== ServerId)];
         localStorage.setItem('jellyfin_credentials', JSON.stringify(credentials));
-        localStorage.setItem('user-' + UserId + '-' + ServerId,
-            JSON.stringify({ Id: UserId, ServerId, EnableAutoLogin: true }));
+        // Let Web fetch the full profile and policy for this session.
+        localStorage.removeItem('user-' + UserId + '-' + ServerId);
         localStorage.setItem('enableAutoLogin', 'true');
         location.replace('../web/index.html');
     } catch {

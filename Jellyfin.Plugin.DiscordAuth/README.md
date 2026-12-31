@@ -4,11 +4,13 @@ Jellyfin Web sign-in for members of one Discord server. Requires Jellyfin 12.4, 
 
 This is a compatible downstream implementation of [EvanTrow’s Discord Authentication v1.2.0.0](https://github.com/EvanTrow/Jellyfin-Discord-Auth/tree/7ec2754dbb4047e713984463ec8b9e4dcc96f18a). The upstream snapshot is kept separately on the [upstream reference branch](https://github.com/DaddyBoard/jellyfin-plugins/tree/upstream/discord-auth-1.2.0.0). The catalogue package builds from this directory and has a separate plugin ID, assembly, provider and account store.
 
-## Upgrading to 1.0.0.8
+## Upgrading to 1.0.0.9
 
 Update **Discord Auth** in Jellyfin and restart the server. Existing settings and account links carry over. Jellyfin may show the old name while the update awaits a restart. The package retains the original internal name so Jellyfin 12.4 can replace the previous version on startup.
 
-If a browser still shows two active sessions for one Discord login, sign out of Jellyfin in that browser and sign back in with Discord once. New logins use Jellyfin Web's existing device ID. Each browser has its own session and remote controls.
+Sign out in the affected browser and choose **Sign in with Discord** once. Jellyfin Web 12.4 can save empty results when dashboard requests overlap sign-out. A successful Discord login now discards Jellyfin Web's saved query results so **Paths**, **Devices** and **Scheduled Tasks** can fetch fresh data. Web reloads the signed-in user's profile and keeps browser preferences.
+
+Since **1.0.0.8**, Discord sign-in reuses Jellyfin Web's device ID. Signing in again also resolves duplicate sessions from older versions. Each browser has its own session and remote controls.
 
 ## Link an existing account
 
